@@ -194,7 +194,7 @@ function card(row){
     if(saved)run(last?.page||1)
   });
   pin.className='pin';pressed(pin,books.has(id));
-  const rows=el('div','rows'),text=[id];
+  const rows=el('div','rows'),text=[];
   for(const i of [1,2,3,4]){
     const r=el('div','row'),cell=row[i],s=cell?.raw??cell,missing=!s||/^\*{2,}$/.test(s);
     const v=el('div','content');v.lang=i===2?'zh-Hans':codes[i];
@@ -211,7 +211,7 @@ function card(row){
   const copyAll=()=>copy(text.map((part,i)=>
     i===text.length-1?part:part.replace(/(?:\r?\n|\r)+$/,'')
   ).join('\n\n'));
-  actions.append(button('copy','ID 복사',()=>copy(id)),button('all','ID와 전체 원문 복사',copyAll),pin);
+  actions.append(pin,button('copy','ID 복사',()=>copy(id)),button('all','4개 언어 전체 복사',copyAll));
   head.append(key,actions);article.append(head,rows);return article
 }
 function render(result){

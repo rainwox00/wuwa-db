@@ -107,7 +107,7 @@ mark{background:var(--match);color:var(--ink)}
   header{margin-bottom:10px}
   article{display:block;border-radius:9px;overflow:hidden}
   article+article{margin-top:16px;border-top:1px solid var(--divider)}
-  .cardhead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;align-items:center;padding:2px 3px 2px 10px;background:#e9edf2;border-right:0;border-bottom:1px solid var(--divider)}
+  .cardhead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;align-items:center;padding:2px 0 2px 10px;background:#e9edf2;border-right:0;border-bottom:1px solid var(--divider)}
   .dark .cardhead{background:#2c3037}
   .key{display:flex;white-space:nowrap;min-width:0;font-size:.85rem;font-weight:600}
   .key>span:first-child{overflow:hidden;text-overflow:ellipsis}
@@ -116,10 +116,11 @@ mark{background:var(--match);color:var(--ink)}
   .key-toggle[aria-expanded=true] .key{display:block;white-space:normal;padding:8px 0}
   .key-toggle[aria-expanded=true] .key>span{overflow:visible}
   .actions{margin:0;gap:0}
-  .actions button{width:36px;min-height:40px}
+  .actions button,.row>button{width:36px;margin:0}
+  .actions button{min-height:40px}
   .row{grid-template-columns:36px minmax(0,1fr) auto}
   .content{padding:8px}
-  .row>button{margin:6px 2px 0 0}
+  .row>button{margin-top:6px}
   article button{min-width:30px;min-height:30px}
   #pages{gap:2px}
   #toast:not(:empty){width:max-content;max-width:92%}
