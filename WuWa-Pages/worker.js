@@ -43,12 +43,13 @@ function send(page){
   const offset=(page-1)*size;
   postMessage({serial:current,page,count:matches.length,rows:matches.slice(offset,offset+size).map(i=>records[i])});
 }
-function search({q,scope,exact,bookmarks,serial,page}){
+function search({q,keyOnly=false,bookmarks,serial,page}){
   current=serial;
   matches=[];
   const saved=bookmarks&&new Set(bookmarks);
   const term=q.toLowerCase(), fold=/[a-z]/i.test(q);
-  const first=scope===-1?0:scope,last=scope===-1?4:scope;
+  // Each row is [ID, KO, ZH, EN, JA]. The two modes never overlap.
+  const first=keyOnly?0:1,last=keyOnly?0:4;
   if(q||saved){
     for(let i=0;i<records.length;i++){
       const row=records[i];
@@ -56,9 +57,9 @@ function search({q,scope,exact,bookmarks,serial,page}){
       if(!q){matches.push(i);continue}
       for(let j=first;j<=last;j++){
         let s=row[j];
-        if(!s||s.length<term.length||exact&&s.length!==term.length)continue;
+        if(!s||s.length<term.length)continue;
         if(fold)s=s.toLowerCase();
-        if(exact?s===term:s.includes(term)){matches.push(i);break}
+        if(s.includes(term)){matches.push(i);break}
       }
     }
   }

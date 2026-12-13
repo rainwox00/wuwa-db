@@ -33,6 +33,7 @@ const books=new Set(read('books',[]));
 const pressed=(b,on)=>b.setAttribute('aria-pressed',String(on));
 const fmt=n=>n.toLocaleString('ko-KR');
 const input=$('q');
+const keyOnly=$('keyOnly');
 let saved=false,prev='',ready=false,serial=0,last,query,progress=0,failed=false;
 
 function theme(light){
@@ -45,10 +46,19 @@ $('theme').onclick=()=>{
   const light=document.documentElement.classList.contains('dark');
   theme(light);save('light',light);
 };
+function updatePrompt(){
+  const prefix=saved?'북마크에서 ':'';
+  input.placeholder=prefix+(keyOnly.checked?'키(ID) 검색':'텍스트 검색');
+  input.setAttribute('aria-label',prefix+(keyOnly.checked?'ID 검색':'본문 검색'));
+}
+keyOnly.onchange=()=>{
+  updatePrompt();
+  run();
+};
 $('saved').onclick=()=>{
   saved=!saved;pressed($('saved'),saved);
   if(saved){prev=input.value;input.value=''}else input.value=prev;
-  input.placeholder=saved?'북마크에서 검색':'텍스트 또는 ID 검색';
+  updatePrompt();
   run();
 };
 $('info').onclick=()=>$('about').showModal();
@@ -73,7 +83,7 @@ function highlight(n,s){
 }
 function card(row){
   const id=row[0],article=el('article'),head=el('div','cardhead'),key=el('div','key'),actions=el('div','actions');
-  highlight(key,id);
+  if(query.keyOnly)highlight(key,id);else key.textContent=id;
   const pin=button('bookmark','북마크',()=>{
     if(books.has(id))books.delete(id);else books.add(id);
     pressed(pin,books.has(id));save('books',[...books]);
@@ -85,7 +95,9 @@ function card(row){
   for(const i of [1,2,3,4]){
     const r=el('div','row'),s=row[i],missing=!s||/^\*{2,}$/.test(s);
     const v=el('div','content');v.lang=i===2?'zh-Hans':codes[i];
-    if(missing){v.textContent=s?'원문 별표 처리':'DB 미수록';v.classList.add('missing')}else highlight(v,s);
+    if(missing){v.textContent=s?'원문 별표 처리':'DB 미수록';v.classList.add('missing')}
+    else if(query.keyOnly)v.textContent=s;
+    else highlight(v,s);
     const tag=el('span','lang '+codes[i],codes[i].toUpperCase());tag.title=names[i];
     r.append(tag,v);
     if(s)r.append(button('copy',names[i]+' 원문 복사',()=>copy(s)));
@@ -137,22 +149,23 @@ function run(page=1){
   $('cards').replaceChildren();
   $('pages').replaceChildren();
   if(!q&&!saved){query=null;return}
-  query={q,scope:-1,exact:false,bookmarks:saved?[...books]:null,serial,page};
+  query={q,keyOnly:keyOnly.checked,bookmarks:saved?[...books]:null,serial,page};
   if(saved&&!books.size){render({count:0,rows:[],page:1});return}
   notice();
   worker.postMessage(query);
 }
 function reset(){
   input.value=prev='';
-  input.placeholder='텍스트 또는 ID 검색';
+  keyOnly.checked=false;
   saved=false;
+  updatePrompt();
   pressed($('saved'),false);
   run();
 }
 reset();
 window.addEventListener('pageshow',e=>{if(e.persisted)reset()});
 
-const worker=new Worker('worker.js');
+const worker=new Worker('worker.js?v=key1');
 worker.onerror=()=>{failed=true;notice()};
 worker.onmessage=({data})=>{
   if(data.error){failed=true;notice();return}

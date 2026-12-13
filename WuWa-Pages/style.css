@@ -25,7 +25,10 @@ button:disabled{opacity:.4;cursor:default}
 button:focus-visible,a:focus-visible{outline:2px solid var(--focus)}
 form{border:1px solid var(--edge);border-radius:7px;padding:4px 6px 4px 14px;gap:3px}
 form:focus-within{border-color:var(--focus);box-shadow:0 0 0 1px var(--focus)}
-input{width:100%;min-width:0;flex:1;outline:none;height:36px;padding:0}
+#q{width:100%;min-width:0;flex:1;outline:none;height:36px;padding:0}
+.key-mode{display:flex;align-items:center;gap:6px;padding:0 8px;height:36px;font-size:.9rem;white-space:nowrap;cursor:pointer;color:var(--muted);user-select:none}
+.key-mode input{width:15px;height:15px;margin:0;cursor:pointer;accent-color:var(--focus)}
+.key-mode:has(:checked){color:var(--focus);font-weight:600}
 input::placeholder{color:var(--muted)}
 #status{color:var(--muted);font-size:.92rem;scroll-margin-top:14px}
 #status:not(:empty){padding:19px 0 10px}

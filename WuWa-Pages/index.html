@@ -3,19 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>명조 아카이브 · 인게임 텍스트 검색</title>
+  <title>번역 비교</title>
+  <meta property="og:site_name" content="번역 비교">
+  <meta property="og:title" content="인게임 번역 비교">
   <script>
     try {
       document.documentElement.classList.toggle('dark', localStorage.getItem('wavelex.light') === 'false');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=compact1">
-  <script defer src="app.js?v=compact1"></script>
+  <link rel="stylesheet" href="style.css?v=key1">
+  <script defer src="app.js?v=key1"></script>
 </head>
 <body>
   <main>
     <header>
-      <h1><a href="./">명조 아카이브</a></h1>
+      <h1><a href="./">인게임 번역 비교</a></h1>
       <nav aria-label="도구">
         <button id="saved" data-icon="bookmark" title="북마크" aria-label="북마크" aria-pressed="false"></button>
         <button id="info" data-icon="database" title="DB 정보" aria-label="DB 정보"></button>
@@ -23,8 +25,9 @@
       </nav>
     </header>
     <form id="search" role="search" autocomplete="off">
-      <input id="q" type="text" aria-label="통합 검색" placeholder="텍스트 또는 ID 검색" enterkeyhint="search" autocapitalize="off" autocomplete="off" spellcheck="false">
+      <input id="q" type="text" aria-label="본문 검색" placeholder="텍스트 검색" enterkeyhint="search" autocapitalize="off" autocomplete="off" spellcheck="false">
       <button type="button" id="clear" aria-label="검색어 지우기" data-icon="x" hidden></button>
+      <label class="key-mode" title="체크하면 텍스트 ID에서만 검색합니다"><input id="keyOnly" type="checkbox" autocomplete="off">키 검색</label>
       <button type="submit" aria-label="검색" data-icon="search"></button>
     </form>
     <div id="status" role="status"></div>
