@@ -1,5 +1,15 @@
 let records=[], matches=[], current=0, ready=false, pending, loading=false;
 const size=15;
+// Some records use literal RGB/RGBA instead of the element name.
+const elementCodes=new Map([
+  ['#1891e7','ice'],['#e15226','fire'],['#9656d8','thunder'],
+  ['#46c3d4','wind'],['#f9ff4a','light'],['#e649a6','dark'],['#7e1f57','dark']
+]);
+function colorTone(value){
+  const key=value.toLowerCase();
+  if(/^(ice|fire|thunder|wind|light|dark|rare[2-5])$/.test(key))return key;
+  return elementCodes.get(key.replace(/^(#[0-9a-f]{6})ff$/,'$1'));
+}
 // Only game formatting codes are special. Literal angle brackets and variables stay intact.
 const formatting=/<(\/?)(b|i|u|s|word|color|te|ano|size|SapTag)(?:=([^<>\r\n]+)| href=\d+)?(?:>|(?=\r?\n|$))|<align(?:left|right)\/>|<(texture|subnode|snidx)=[^<>\r\n]+>/g;
 function formatted(raw,display=false){
@@ -17,6 +27,7 @@ function formatted(raw,display=false){
     if(!close){
       const span={kind,start:text.length};
       if(kind==='ano')span.note=value;
+      if(kind==='color'&&value)span.tone=colorTone(value);
       stack.push(span);
       spans.push(span);
     }else if(stack.at(-1)?.kind===kind){

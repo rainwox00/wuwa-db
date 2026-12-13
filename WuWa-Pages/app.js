@@ -88,6 +88,7 @@ function renderText(root,text,spans=[],hits=[]){
         spanIndex++;
         const tag=styles[span.kind];
         const node=el(tag,tag==='span'?'emphasis':'');
+        if(span.tone)node.setAttribute('data-tone',span.tone);
         fill(node,span.end);
         if(span.note){
           const rt=el('rt');
@@ -198,7 +199,7 @@ function reset(){
 reset();
 window.addEventListener('pageshow',e=>{if(e.persisted)reset()});
 
-const worker=new Worker('worker.js?v=rich1');
+const worker=new Worker('worker.js?v=tones1');
 worker.onerror=()=>{failed=true;notice()};
 worker.onmessage=({data})=>{
   if(data.error){failed=true;notice();return}

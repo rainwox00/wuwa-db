@@ -3,12 +3,20 @@
   color-scheme:light;
   --paper:#fff;--ink:#1c2026;--muted:#58616d;--line:#d7dce2;
   --cell:#f7f8fa;--divider:#afb8c3;
+  --emphasis:#000;--tone-match:var(--match);
+  --ice:#00649f;--fire:#b53410;--thunder:#7434b4;
+  --wind:#006e71;--light:#806500;--dark:#ab1c6c;
+  --rare2:#236c37;--rare3:#265aae;--rare4:#8534aa;--rare5:#965300;
   --edge:#c3c9cf;--hover:#f2f4f6;--focus:#2e5a97;--match:#ffedac;
 }
 :root.dark{
   color-scheme:dark;
   --paper:#171819;--ink:#e8e9eb;--muted:#bac1cb;--line:#45494f;
   --cell:#202225;--divider:#656b74;
+  --emphasis:#fff;--tone-match:#59471b;
+  --ice:#85d6ff;--fire:#ffab89;--thunder:#d5b2ff;
+  --wind:#6be0dd;--light:#f9f373;--dark:#ff9dd1;
+  --rare2:#87e59e;--rare3:#99c5ff;--rare4:#e3aaff;--rare5:#ffd17a;
   --edge:#52565c;--hover:#282b2e;--focus:#abcaff;--match:#665326;
 }
 body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.5 Arial,"Malgun Gothic","Apple SD Gothic Neo",sans-serif}
@@ -47,7 +55,19 @@ article svg{width:16px;height:16px}
 .lang{font-size:.8rem;color:var(--muted);font-weight:600;line-height:1.6rem;text-align:center;padding:8px 0;background:var(--cell);border-right:1px solid var(--line);user-select:none}
 .content{padding:8px 12px;line-height:1.6;overflow-wrap:anywhere;white-space:pre-wrap}
 .content strong,.content .emphasis{font-weight:700}
-.content .emphasis{color:var(--focus)}
+.content .emphasis{color:var(--emphasis)}
+.content [data-tone=ice]{color:var(--ice)}
+.content [data-tone=fire]{color:var(--fire)}
+.content [data-tone=thunder]{color:var(--thunder)}
+.content [data-tone=wind]{color:var(--wind)}
+.content [data-tone=light]{color:var(--light)}
+.content [data-tone=dark]{color:var(--dark)}
+.content [data-tone=rare2]{color:var(--rare2)}
+.content [data-tone=rare3]{color:var(--rare3)}
+.content [data-tone=rare4]{color:var(--rare4)}
+.content [data-tone=rare5]{color:var(--rare5)}
+.emphasis mark{color:inherit}
+[data-tone] mark{background:var(--tone-match)}
 .content em{font-style:italic}
 .content rt{font-size:.7em;line-height:1.15;color:var(--muted);text-align:center}
 .content ruby{ruby-position:over}
