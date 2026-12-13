@@ -19,9 +19,11 @@
   --rare2:#87e59e;--rare3:#99c5ff;--rare4:#e3aaff;--rare5:#ffd17a;
   --edge:#52565c;--hover:#282b2e;--focus:#abcaff;--match:#665326;
 }
-body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.5 Arial,"Malgun Gothic","Apple SD Gothic Neo",sans-serif}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 1rem/1.5 "Pretendard Variable",Pretendard,system-ui,"Apple SD Gothic Neo","Malgun Gothic",sans-serif}
+.content:lang(ja){font-family:"Noto Sans JP","Hiragino Sans","Yu Gothic",Meiryo,sans-serif}
+.content:lang(zh){font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif}
 main{width:min(1160px,92%);margin:26px auto 50px}
-h1{margin:0;font-size:1.2rem;letter-spacing:-.035em}
+h1{margin:0;font-size:1.25rem;font-weight:600}
 a{color:inherit;text-decoration:none}
 header,nav,form,.actions{display:flex;align-items:center}
 header{justify-content:space-between;margin-bottom:14px}
@@ -46,13 +48,13 @@ input::placeholder{color:var(--muted)}
 article{display:grid;grid-template-columns:minmax(180px,29%) minmax(0,1fr);border:1px solid var(--divider)}
 article+article{border-top:0}
 .cardhead{min-width:0;padding:8px 14px;background:var(--cell);border-right:1px solid var(--divider)}
-.key{display:block;color:var(--ink);font-size:.92rem;padding:3px 0;overflow-wrap:anywhere}
+.key{display:block;color:var(--ink);font-size:.875rem;padding:3px 0;overflow-wrap:anywhere}
 .actions{gap:3px;margin-left:-6px}
 article button{min-width:28px;min-height:28px;padding:5px}
 article svg{width:16px;height:16px}
 .row{display:grid;grid-template-columns:46px minmax(0,1fr) auto}
 .row+.row{border-top:1px solid var(--line)}
-.lang{font-size:.8rem;color:var(--muted);font-weight:600;line-height:1.6rem;text-align:center;padding:8px 0;background:var(--cell);border-right:1px solid var(--line);user-select:none}
+.lang{font-size:.8125rem;color:var(--muted);font-weight:600;line-height:1.6rem;text-align:center;padding:8px 0;background:var(--cell);border-right:1px solid var(--line);user-select:none}
 .content{padding:8px 12px;line-height:1.6;overflow-wrap:anywhere;white-space:pre-wrap}
 .content strong,.content .emphasis{font-weight:700}
 .content .emphasis{color:var(--emphasis)}
@@ -83,7 +85,7 @@ html:has(#term[open]){overflow:hidden}
 #term::backdrop{background:rgb(0 0 0 / .38)}
 .term-panel{display:flex;flex-direction:column;max-height:inherit;padding:14px 18px 20px;gap:14px}
 .term-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
-#termTitle{margin:0;padding:0;font-size:1.15rem;line-height:1.4}
+#termTitle{margin:0;padding:0;font-size:1.125rem;font-weight:600;line-height:1.4}
 #termClose{margin-right:-6px;min-width:38px;min-height:38px}
 #termLanguages{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;background:var(--hover);padding:3px;border-radius:9px}
 #termLanguages button{font-size:.9rem;min-height:36px;padding:4px 0;border-radius:6px}
@@ -103,13 +105,13 @@ mark{background:var(--match);color:var(--ink)}
 }
 @media(max-width:720px){
   main{margin-top:14px;width:calc(100% - 24px)}
-  h1{font-size:1.1rem}
+  h1{font-size:1.125rem}
   header{margin-bottom:10px}
   article{display:block;border-radius:9px;overflow:hidden}
   article+article{margin-top:16px;border-top:1px solid var(--divider)}
   .cardhead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;align-items:center;padding:2px 0 2px 10px;background:#e9edf2;border-right:0;border-bottom:1px solid var(--divider)}
   .dark .cardhead{background:#2c3037}
-  .key{display:flex;white-space:nowrap;min-width:0;font-size:.85rem;font-weight:600}
+  .key{display:flex;white-space:nowrap;min-width:0;font-weight:600}
   .key>span:first-child{overflow:hidden;text-overflow:ellipsis}
   .key>span:last-child{flex:none}
   .cardhead .key-toggle{display:block;width:100%;min-width:0;min-height:40px;padding:0;text-align:left;background:none}

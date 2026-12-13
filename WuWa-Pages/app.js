@@ -30,6 +30,8 @@ async function copy(s){
   toast('클립보드에 복사했습니다.')
 }
 const names=['ID','한국어','중국어','영어','일본어'],codes=['id','ko','zh','en','ja'];
+// Keep the original DB columns. Share the display order across cards, copy and glossary.
+const languageOrder=[1,3,4,2];
 const books=new Set(read('books',[]));
 const pressed=(b,on)=>b.setAttribute('aria-pressed',String(on));
 const fmt=n=>n.toLocaleString('ko-KR');
@@ -120,14 +122,14 @@ function renderText(root,text,spans=[],hits=[],language=0){
   fill(root,text.length);
 }
 function openTerm(entry,language){
-  const buttons=[1,2,3,4].map(i=>{
+  const buttons=languageOrder.map(i=>{
     const b=el('button','',names[i]);
     b.type='button';
     b.onclick=()=>selectLanguage(i);
     return b;
   });
   function selectLanguage(i){
-    buttons.forEach((b,j)=>pressed(b,j+1===i));
+    buttons.forEach((b,j)=>pressed(b,languageOrder[j]===i));
     for(const [node,cell] of [[$('termTitle'),entry.Title?.[i]],[$('termDesc'),entry.Desc[i]]]){
       node.replaceChildren();
       const text=cell?.text??cell;
@@ -185,6 +187,7 @@ function fitKeys(){
   });
 }
 window.addEventListener('resize',fitKeys);
+document.fonts?.addEventListener('loadingdone',fitKeys);
 function card(row){
   const id=row[0],article=el('article'),head=el('div','cardhead'),key=makeKey(id),actions=el('div','actions');
   const pin=button('bookmark','북마크',()=>{
@@ -195,7 +198,7 @@ function card(row){
   });
   pin.className='pin';pressed(pin,books.has(id));
   const rows=el('div','rows'),text=[];
-  for(const i of [1,2,3,4]){
+  for(const i of languageOrder){
     const r=el('div','row'),cell=row[i],s=cell?.raw??cell,missing=!s||/^\*{2,}$/.test(s);
     const v=el('div','content');v.lang=i===2?'zh-Hans':codes[i];
     if(missing){v.textContent=s?'원문 별표 처리':'DB 미수록';v.classList.add('missing')}
