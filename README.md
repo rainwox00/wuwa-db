@@ -4,7 +4,8 @@
 
 **명조:워더링 웨이브**의 대사, 퀘스트, 스킬 설명을 검색하고 같은 텍스트 ID에 연결된 한국어·중국어 간체·영어·일본어 원문을 비교하는 비공식 팬 도구입니다.
 
-![올드 에덴의 정면 배경](./WuWa-Pages/Old Eden.png)
+![올드 에덴의 정면 배경](<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/0c939f50-5614-44c9-9e21-8742a6aa2cb0" />
+
 
 ## 검색 예시
 
