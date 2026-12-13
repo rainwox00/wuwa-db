@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101217"><title>명조 아카이브 · 인게임 텍스트 검색</title>
+<link rel="stylesheet" href="style.css"><link rel="preload" href="moon.png" as="image">
+<script defer src="app.js"></script>
+</head>
+<body>
+<header><div class="wrap bar">
+<a class="brand" href="./" aria-label="명조 아카이브 홈"><svg width="38" height="36" viewBox="0 0 44 40" fill="currentColor" aria-hidden="true"><path d="M0 20 9 18 11 9 14 25 18 0 22 32 26 8 29 24 32 13 34 18 44 20 34 22 31 31 29 25 26 40 22 21 18 37 15 20 12 32 8 22Z"/></svg>명조 아카이브</a>
+<nav><button id="saved" data-icon="bookmark" aria-pressed="false"><span>북마크</span></button><button data-icon="database" id="info"><span>DB 정보</span></button><i></i><button data-icon="sun" id="theme" aria-label="밝은 테마"></button></nav>
+</div></header>
+<main>
+<section class="hero"><div class="wrap">
+<div class="eyebrow"><b></b>WUTHERING WAVES</div>
+<h1>인게임 텍스트 검색</h1>
+<form id="search"><div class="box"><span data-icon="search"></span><input id="q" aria-label="텍스트 또는 ID 검색" autocomplete="off" spellcheck="false" value="방랑자" placeholder="텍스트 또는 ID를 입력하세요"><button type="button" data-icon="x" id="clear" aria-label="검색어 지우기"></button><button type="submit" class="gold">검색</button></div>
+<div class="filters"><div id="scopes" role="group" aria-label="검색 범위"></div><label class="exact"><input type="checkbox" id="exact"><span></span>완전 일치</label></div></form>
+</div></section>
+<section class="wrap results" aria-label="검색 결과">
+<div class="toolbar"><h2><span id="caption">검색 결과</span><strong id="count"></strong></h2>
+<div class="options"><details id="display"><summary><span data-icon="sliders"></span>표시 언어<span data-icon="down"></span></summary><div id="languages" class="popup"></div></details><i></i>
+<button data-icon="list" aria-label="목록 보기" id="list" aria-pressed="true"></button>
+<button data-icon="grid" aria-label="두 열 보기" id="grid" aria-pressed="false"></button></div></div>
+<div id="notice" role="status"></div><div id="cards"></div><div id="pages"></div>
+</section></main>
+<footer class="wrap">명조 아카이브 · 비공식 팬 제작 검색 도구</footer>
+<dialog id="about"><div class="bar"><h2>데이터베이스 정보</h2><button data-icon="x" aria-label="닫기" id="close"></button></div><div id="stats"></div></dialog>
+<div id="toast" role="status"></div>
+</body></html>
