@@ -1,5 +1,7 @@
 # 명조 아카이브 · WuWa DB
 
+**[명조 아카이브 열기](https://rainwox00.github.io/wuwa-db/)**
+
 **명조: 워더링 웨이브**의 대사, 퀘스트, 스킬 설명을 검색하고 같은 텍스트 ID에 연결된 한국어·중국어 간체·영어·일본어 원문을 비교하는 비공식 팬 도구입니다.
 
 ![달빛 아래 산과 누각이 보이는 명조 아카이브 배경](./WuWa-Pages/moon.png)
@@ -46,9 +48,9 @@
 
 `index.html`을 직접 열면 브라우저가 검색 데이터나 웹 워커를 불러오지 못할 수 있습니다.
 
-## GitHub Pages 배포
+## 사이트 업데이트
 
-저장소의 **Settings → Pages**에서 **Deploy from a branch**를 선택하고 `main` 브랜치의 `/(root)`를 지정해 저장합니다. 검색 화면은 [WuWa-Pages](./WuWa-Pages/) 폴더에 있으므로 배포가 끝나면 사이트 기본 주소 뒤에 `WuWa-Pages/`를 붙여 접속합니다.
+`main` 브랜치의 [WuWa-Pages](./WuWa-Pages/) 폴더를 수정하면 [GitHub Actions](https://github.com/rainwox00/wuwa-db/actions/workflows/static.yml)를 통해 [검색 사이트](https://rainwox00.github.io/wuwa-db/)에 자동 배포됩니다. 검색 데이터를 교체할 때는 `data/index.json`과 여기에 나열된 `.bin` 파일을 함께 업데이트하세요.
 
 ---
 
