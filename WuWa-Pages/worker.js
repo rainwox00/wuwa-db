@@ -1,5 +1,24 @@
 let records=[], matches=[], current=0, ready=false, pending, loading=false;
 const size=15;
+// Retry only the affected file if a transfer fails or is incomplete.
+async function loadPart(name){
+  for(let attempt=0; ;attempt++){
+    try{
+      const response=await fetch('data/'+name,{cache:attempt?'reload':'default'});
+      if(!response.ok)throw Error('HTTP '+response.status);
+      const bytes=await response.arrayBuffer();
+      const stream=new Blob([bytes]).stream();
+      const raw=new Uint8Array(bytes)[0]===31 ? stream.pipeThrough(new DecompressionStream('gzip')):stream;
+      const part=await new Response(raw).json();
+      if(!Array.isArray(part))throw Error('Invalid search data');
+      return part;
+    }catch(error){
+      if(attempt>=2)throw error;
+      await new Promise(resolve=>setTimeout(resolve,500*2**attempt));
+    }
+  }
+}
+
 async function load(chunks){
   if(loading)return;
   loading=true;
@@ -9,12 +28,7 @@ async function load(chunks){
     async function fetchPart(){
       while(next<chunks.length){
         const i=next++;
-        const response=await fetch('data/'+chunks[i]);
-        if(!response.ok)throw Error('HTTP '+response.status);
-        const bytes=await response.arrayBuffer();
-        const stream=new Blob([bytes]).stream();
-        const raw=new Uint8Array(bytes)[0]===31 ? stream.pipeThrough(new DecompressionStream('gzip')):stream;
-        parts[i]=await new Response(raw).json();
+        parts[i]=await loadPart(chunks[i]);
         postMessage({progress:++done/chunks.length});
       }
     }
