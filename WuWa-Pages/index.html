@@ -11,8 +11,8 @@
       document.documentElement.classList.toggle('dark', localStorage.getItem('wavelex.light') === 'false');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=key1">
-  <script defer src="app.js?v=key1"></script>
+  <link rel="stylesheet" href="style.css?v=rows1">
+  <script defer src="app.js?v=rows1"></script>
 </head>
 <body>
   <main>
@@ -20,7 +20,6 @@
       <h1><a href="./">인게임 번역 비교</a></h1>
       <nav aria-label="도구">
         <button id="saved" data-icon="bookmark" title="북마크" aria-label="북마크" aria-pressed="false"></button>
-        <button id="info" data-icon="database" title="DB 정보" aria-label="DB 정보"></button>
         <button id="theme" aria-label="다크 모드"></button>
       </nav>
     </header>
@@ -34,12 +33,6 @@
     <section id="cards" aria-label="검색 결과"></section>
     <nav id="pages" aria-label="페이지 이동"></nav>
   </main>
-  <dialog id="about" aria-labelledby="dbtitle">
-    <header><h2 id="dbtitle">DB 정보</h2><button id="close" data-icon="x" aria-label="닫기"></button></header>
-    <div id="stats"></div>
-    <p>네 언어의 원문을 동일한 ID로 묶었습니다. 검색은 브라우저에서 처리하며 북마크는 이 기기에 저장됩니다.</p>
-    <p>비공식 팬 제작 도구입니다. 스토리와 미사용 문구가 포함될 수 있습니다.</p>
-  </dialog>
   <div id="toast" role="status"></div>
 </body>
 </html>

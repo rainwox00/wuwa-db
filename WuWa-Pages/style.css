@@ -1,17 +1,19 @@
 *{box-sizing:border-box}
 :root{
   color-scheme:light;
-  --paper:#fff;--ink:#1c2026;--muted:#626b75;--line:#e1e4e8;
+  --paper:#fff;--ink:#1c2026;--muted:#58616d;--line:#d7dce2;
+  --cell:#f7f8fa;--divider:#afb8c3;
   --edge:#c3c9cf;--hover:#f2f4f6;--focus:#2e5a97;--match:#ffedac;
 }
 :root.dark{
   color-scheme:dark;
-  --paper:#171819;--ink:#e8e9eb;--muted:#a6adb6;--line:#343638;
+  --paper:#171819;--ink:#e8e9eb;--muted:#bac1cb;--line:#45494f;
+  --cell:#202225;--divider:#656b74;
   --edge:#52565c;--hover:#282b2e;--focus:#abcaff;--match:#665326;
 }
 body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.5 Arial,"Malgun Gothic","Apple SD Gothic Neo",sans-serif}
 main{width:min(1160px,92%);margin:26px auto 50px}
-h1,h2{margin:0;font-size:1.2rem;letter-spacing:-.035em}
+h1{margin:0;font-size:1.2rem;letter-spacing:-.035em}
 a{color:inherit;text-decoration:none}
 header,nav,form,.actions{display:flex;align-items:center}
 header{justify-content:space-between;margin-bottom:14px}
@@ -32,26 +34,24 @@ form:focus-within{border-color:var(--focus);box-shadow:0 0 0 1px var(--focus)}
 input::placeholder{color:var(--muted)}
 #status{color:var(--muted);font-size:.92rem;scroll-margin-top:14px}
 #status:not(:empty){padding:19px 0 10px}
-article{display:grid;grid-template-columns:minmax(180px,29%) minmax(0,1fr);gap:26px;border-top:1px solid var(--line);padding:13px 0}
-article:last-child{border-bottom:1px solid var(--line)}
-.key{color:var(--muted);font-size:.92rem;padding:4px 0;overflow-wrap:anywhere}
+article{display:grid;grid-template-columns:minmax(180px,29%) minmax(0,1fr);border:1px solid var(--divider)}
+article+article{border-top:0}
+.cardhead{min-width:0;padding:8px 14px;background:var(--cell);border-right:1px solid var(--divider)}
+.key{color:var(--ink);font-size:.92rem;padding:3px 0;overflow-wrap:anywhere}
 .actions{gap:3px;margin-left:-6px}
 article button{min-width:28px;min-height:28px;padding:5px}
 article svg{width:16px;height:16px}
-.row{display:grid;grid-template-columns:28px 1fr auto;gap:10px;align-items:start;padding:2px 0}
-.lang{font-size:.78rem;color:var(--muted);line-height:1.5rem;user-select:none}
-.content{overflow-wrap:anywhere;white-space:pre-wrap}
+.row{display:grid;grid-template-columns:46px minmax(0,1fr) auto}
+.row+.row{border-top:1px solid var(--line)}
+.lang{font-size:.8rem;color:var(--muted);font-weight:600;line-height:1.6rem;text-align:center;padding:8px 0;background:var(--cell);border-right:1px solid var(--line);user-select:none}
+.content{padding:8px 12px;line-height:1.6;overflow-wrap:anywhere;white-space:pre-wrap}
+.row button{align-self:start;margin:7px 6px 0 0}
 .missing{color:var(--muted);font-size:.9rem}
 mark{background:var(--match);color:inherit}
 #pages{justify-content:center;flex-wrap:wrap;gap:5px}
 #pages:not(:empty){margin:22px auto}
 #pages button{font-size:.94rem}
 #pages button[aria-current]{font-weight:bold}
-dialog{width:min(420px,92vw);border-radius:10px;color:inherit;background:var(--paper);border:1px solid var(--line);padding:20px}
-dialog header{margin:-20px -20px 18px;padding:15px 20px;background:linear-gradient(#1118,#1118),url('Old%20Eden.png') center 43%/cover;color:white}
-dialog header button,dialog header button:hover{color:white;background:#1114}
-dialog p{font-size:.94rem;color:var(--muted);margin:12px 0 0}
-dialog::backdrop{background:#0006}
 #toast:not(:empty){position:fixed;bottom:20px;left:50%;transform:translateX(-50%);text-align:center;background:var(--ink);color:var(--paper);font-size:.92rem;padding:9px 16px;border-radius:6px}
 [hidden]{display:none!important}
 @media(hover:hover){
@@ -62,11 +62,13 @@ dialog::backdrop{background:#0006}
   main{margin-top:14px}
   h1{font-size:1.1rem}
   header{margin-bottom:10px}
-  article{display:block;padding:10px 0}
-  .cardhead{display:flex;justify-content:space-between;gap:6px;align-items:center;margin-bottom:6px}
+  article{display:block}
+  .cardhead{display:flex;justify-content:space-between;gap:6px;align-items:center;padding:6px 5px 6px 10px;border-right:0;border-bottom:1px solid var(--divider)}
   .key{font-size:.85rem}
   .actions{flex-shrink:0;gap:0}
-  .row{gap:5px;grid-template-columns:26px 1fr auto}
+  .row{grid-template-columns:36px minmax(0,1fr) auto}
+  .content{padding:8px}
+  .row button{margin:6px 2px 0 0}
   article button{min-width:30px;min-height:30px}
   #pages{gap:2px}
   #toast:not(:empty){width:max-content;max-width:92%}

@@ -1,7 +1,6 @@
 const $=id=>document.getElementById(id);
 const paths={
   bookmark:'M6 4a1.5 1.5 0 0 1 1.5-1.5h9A1.5 1.5 0 0 1 18 4v17l-6-4-6 4Z',
-  database:'M4 6v12a8 3 0 0 0 16 0V6M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0M4 12a8 3 0 0 0 16 0',
   sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5M17 12a5 5 0 1 0-10 0 5 5 0 1 0 10 0',
   moon:'M21 14A9.2 9.2 0 0 1 10 3a9.2 9.2 0 1 0 11 11Z',
   search:'M17 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Zm-2 5 6 6',
@@ -61,10 +60,8 @@ $('saved').onclick=()=>{
   updatePrompt();
   run();
 };
-$('info').onclick=()=>$('about').showModal();
-$('close').onclick=()=>$('about').close();
 document.addEventListener('keydown',e=>{
-  if(e.isComposing||$('about').open||e.ctrlKey||e.altKey||e.metaKey)return;
+  if(e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;
   if(e.key==='/'&&document.activeElement!==input){e.preventDefault();input.focus();input.select()}
   if(e.key==='Escape'&&document.activeElement===input)$('clear').click();
 });
@@ -103,7 +100,10 @@ function card(row){
     if(s)r.append(button('copy',names[i]+' 원문 복사',()=>copy(s)));
     rows.append(r);text.push(names[i]+'  '+(s||'DB 미수록'))
   }
-  actions.append(button('copy','ID 복사',()=>copy(id)),button('all','ID와 전체 원문 복사',()=>copy(text.join('\n'))),pin);
+  const copyAll=()=>copy(text.map((part,i)=>
+    i===text.length-1?part:part.replace(/(?:\r?\n|\r)+$/,'')
+  ).join('\n\n'));
+  actions.append(button('copy','ID 복사',()=>copy(id)),button('all','ID와 전체 원문 복사',copyAll),pin);
   head.append(key,actions);article.append(head,rows);return article
 }
 function render(result){
@@ -174,6 +174,5 @@ worker.onmessage=({data})=>{
   if(data.serial===serial)render(data);
 };
 fetch('data/index.json').then(r=>r.json()).then(m=>{
-  $('stats').textContent=fmt(m.total)+'개 ID · 한국어, 중국어 간체, 영어, 일본어';
   worker.postMessage({chunks:m.chunks});
 }).catch(()=>{failed=true;notice()});
