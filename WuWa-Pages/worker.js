@@ -1,5 +1,33 @@
 let records=[], matches=[], current=0, ready=false, pending, loading=false;
 const size=15;
+// Only game formatting codes are special. Literal angle brackets and variables stay intact.
+const formatting=/<(\/?)(b|i|u|s|word|color|te|ano|size|SapTag)(?:=([^<>\r\n]+)| href=\d+)?(?:>|(?=\r?\n|$))|<align(?:left|right)\/>|<(texture|subnode|snidx)=[^<>\r\n]+>/g;
+function formatted(raw,display=false){
+  if(!raw?.includes('<'))return raw;
+  let text='',pos=0;
+  const notes=[],spans=[],stack=[];
+  for(const m of raw.matchAll(formatting)){
+    text+=raw.slice(pos,m.index);
+    pos=m.index+m[0].length;
+    const [,close,kind,value,asset]=m;
+    // The database only contains a reference to these inline graphics.
+    if(asset){text+='◇';continue}
+    if(kind==='ano'&&value)notes.push(value);
+    if(!display||!kind||kind==='word'||kind==='size'||kind==='SapTag')continue;
+    if(!close){
+      const span={kind,start:text.length};
+      if(kind==='ano')span.note=value;
+      stack.push(span);
+      spans.push(span);
+    }else if(stack.at(-1)?.kind===kind){
+      stack.pop().end=text.length;
+    }
+  }
+  if(!pos)return raw;
+  text+=raw.slice(pos);
+  // Unclosed tags must never style the remainder of a record.
+  return display?{raw,text,spans:spans.filter(s=>s.end>s.start)}:{raw,text,notes:notes.join('\n')};
+}
 // Retry only the affected file if a transfer fails or is incomplete.
 async function loadPart(name){
   for(let attempt=0; ;attempt++){
@@ -11,6 +39,9 @@ async function loadPart(name){
       const raw=new Uint8Array(bytes)[0]===31 ? stream.pipeThrough(new DecompressionStream('gzip')):stream;
       const part=await new Response(raw).json();
       if(!Array.isArray(part))throw Error('Invalid search data');
+      for(const row of part){
+        for(let j=1;j<=4;j++)row[j]=formatted(row[j]);
+      }
       return part;
     }catch(error){
       if(attempt>=2)throw error;
@@ -41,13 +72,17 @@ async function load(chunks){
 }
 function send(page){
   const offset=(page-1)*size;
-  postMessage({serial:current,page,count:matches.length,rows:matches.slice(offset,offset+size).map(i=>records[i])});
+  const rows=matches.slice(offset,offset+size).map(i=>records[i].map(cell=>
+    cell?.raw?formatted(cell.raw,true):cell
+  ));
+  postMessage({serial:current,page,count:matches.length,rows});
 }
 function search({q,keyOnly=false,bookmarks,serial,page}){
   current=serial;
   matches=[];
   const saved=bookmarks&&new Set(bookmarks);
-  const term=q.toLowerCase(), fold=/[a-z]/i.test(q);
+  const term=q.toLowerCase(), fold=q.toUpperCase()!==term;
+  const contains=s=>s.length>=term.length&&(fold?s.toLowerCase():s).includes(term);
   // Each row is [ID, KO, ZH, EN, JA]. The two modes never overlap.
   const first=keyOnly?0:1,last=keyOnly?0:4;
   if(q||saved){
@@ -56,10 +91,11 @@ function search({q,keyOnly=false,bookmarks,serial,page}){
       if(saved&&!saved.has(row[0]))continue;
       if(!q){matches.push(i);continue}
       for(let j=first;j<=last;j++){
-        let s=row[j];
-        if(!s||s.length<term.length)continue;
-        if(fold)s=s.toLowerCase();
-        if(s.includes(term)){matches.push(i);break}
+        const cell=row[j];
+        if(!cell)continue;
+        if(contains(cell.text??cell)||(cell.notes&&contains(cell.notes))){
+          matches.push(i);break
+        }
       }
     }
   }

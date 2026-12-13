@@ -1,4 +1,6 @@
 const $=id=>document.getElementById(id);
+// GitHub Pages may still serve the previous header while its assets refresh.
+document.querySelectorAll('header nav>button:not(#saved):not(#theme),dialog#about').forEach(n=>n.remove());
 const paths={
   bookmark:'M6 4a1.5 1.5 0 0 1 1.5-1.5h9A1.5 1.5 0 0 1 18 4v17l-6-4-6 4Z',
   sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5M17 12a5 5 0 1 0-10 0 5 5 0 1 0 10 0',
@@ -69,14 +71,43 @@ $('search').onsubmit=e=>{e.preventDefault();run()};
 input.oninput=()=>{$('clear').hidden=!input.value;if(!input.value.trim())run()};
 $('clear').onclick=()=>{input.value='';run();input.focus()};
 
-function highlight(n,s){
-  if(!query.q){n.append(s);return}
-  const term=query.q.replace(/[.*+?^$()|[\]\\]/g,'\\$&');
-  let pos=0;
-  for(const m of s.matchAll(new RegExp(term,'gi'))){
-    n.append(s.slice(pos,m.index),el('mark','',m[0]));pos=m.index+m[0].length
+function matchesIn(s){
+  if(!query.q)return [];
+  const term=query.q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  return Array.from(s.matchAll(new RegExp(term,'gi')),m=>[m.index,m.index+m[0].length]);
+}
+function highlight(n,s){renderText(n,s,[],matchesIn(s))}
+// Keep highlight offsets in the visible text, including matches that cross tags.
+const styles={b:'strong',i:'em',u:'u',s:'s',color:'span',te:'span',ano:'ruby'};
+function renderText(root,text,spans=[],hits=[]){
+  let pos=0,spanIndex=0,hitIndex=0;
+  function fill(parent,end){
+    while(pos<end){
+      const span=spans[spanIndex];
+      if(span?.start===pos){
+        spanIndex++;
+        const tag=styles[span.kind];
+        const node=el(tag,tag==='span'?'emphasis':'');
+        fill(node,span.end);
+        if(span.note){
+          const rt=el('rt');
+          if(query.keyOnly)rt.textContent=span.note;else highlight(rt,span.note);
+          node.append(rt);
+        }
+        parent.append(node);
+        continue;
+      }
+      const limit=Math.min(end,span?.start??end);
+      const hit=hits[hitIndex];
+      const marked=hit&&hit[0]<=pos;
+      const next=Math.min(limit,marked?hit[1]:hit?.[0]??limit);
+      const chunk=text.slice(pos,next);
+      parent.append(marked?el('mark','',chunk):chunk);
+      pos=next;
+      if(hit&&pos===hit[1])hitIndex++;
+    }
   }
-  n.append(s.slice(pos))
+  fill(root,text.length);
 }
 function card(row){
   const id=row[0],article=el('article'),head=el('div','cardhead'),key=el('div','key'),actions=el('div','actions');
@@ -90,12 +121,14 @@ function card(row){
   pin.className='pin';pressed(pin,books.has(id));
   const rows=el('div','rows'),text=[id];
   for(const i of [1,2,3,4]){
-    const r=el('div','row'),s=row[i],missing=!s||/^\*{2,}$/.test(s);
+    const r=el('div','row'),cell=row[i],s=cell?.raw??cell,missing=!s||/^\*{2,}$/.test(s);
     const v=el('div','content');v.lang=i===2?'zh-Hans':codes[i];
     if(missing){v.textContent=s?'원문 별표 처리':'DB 미수록';v.classList.add('missing')}
-    else if(query.keyOnly)v.textContent=s;
-    else highlight(v,s);
-    const tag=el('span','lang '+codes[i],codes[i].toUpperCase());tag.title=names[i];
+    else{
+      const visible=cell.text??s;
+      renderText(v,visible,cell.spans,query.keyOnly?[]:matchesIn(visible));
+    }
+    const tag=el('span','lang '+codes[i],codes[i].toUpperCase());tag.setAttribute('aria-label',names[i]);
     r.append(tag,v);
     if(s)r.append(button('copy',names[i]+' 원문 복사',()=>copy(s)));
     rows.append(r);text.push(names[i]+'  '+(s||'DB 미수록'))
@@ -165,7 +198,7 @@ function reset(){
 reset();
 window.addEventListener('pageshow',e=>{if(e.persisted)reset()});
 
-const worker=new Worker('worker.js?v=key1');
+const worker=new Worker('worker.js?v=rich1');
 worker.onerror=()=>{failed=true;notice()};
 worker.onmessage=({data})=>{
   if(data.error){failed=true;notice();return}

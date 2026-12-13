@@ -17,6 +17,7 @@ h1{margin:0;font-size:1.2rem;letter-spacing:-.035em}
 a{color:inherit;text-decoration:none}
 header,nav,form,.actions{display:flex;align-items:center}
 header{justify-content:space-between;margin-bottom:14px}
+header nav>button:not(#saved):not(#theme){display:none}
 nav{gap:4px}
 button,input{color:inherit;font:inherit;border:none;background:none}
 button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center;color:var(--muted);min-width:34px;min-height:34px;padding:6px;border-radius:5px}
@@ -45,9 +46,14 @@ article svg{width:16px;height:16px}
 .row+.row{border-top:1px solid var(--line)}
 .lang{font-size:.8rem;color:var(--muted);font-weight:600;line-height:1.6rem;text-align:center;padding:8px 0;background:var(--cell);border-right:1px solid var(--line);user-select:none}
 .content{padding:8px 12px;line-height:1.6;overflow-wrap:anywhere;white-space:pre-wrap}
+.content strong,.content .emphasis{font-weight:700}
+.content .emphasis{color:var(--focus)}
+.content em{font-style:italic}
+.content rt{font-size:.7em;line-height:1.15;color:var(--muted);text-align:center}
+.content ruby{ruby-position:over}
 .row button{align-self:start;margin:7px 6px 0 0}
 .missing{color:var(--muted);font-size:.9rem}
-mark{background:var(--match);color:inherit}
+mark{background:var(--match);color:var(--ink)}
 #pages{justify-content:center;flex-wrap:wrap;gap:5px}
 #pages:not(:empty){margin:22px auto}
 #pages button{font-size:.94rem}
