@@ -35,6 +35,8 @@ const pressed=(b,on)=>b.setAttribute('aria-pressed',String(on));
 const fmt=n=>n.toLocaleString('ko-KR');
 const input=$('q');
 const keyOnly=$('keyOnly');
+const dialog=$('term');
+let glossary=new Map();
 let saved=false,prev='',ready=false,serial=0,last,query,progress=0,failed=false;
 
 function theme(light){
@@ -63,7 +65,7 @@ $('saved').onclick=()=>{
   run();
 };
 document.addEventListener('keydown',e=>{
-  if(e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;
+  if(dialog.open||e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;
   if(e.key==='/'&&document.activeElement!==input){e.preventDefault();input.focus();input.select()}
   if(e.key==='Escape'&&document.activeElement===input)$('clear').click();
 });
@@ -79,20 +81,27 @@ function matchesIn(s){
 function highlight(n,s){renderText(n,s,[],matchesIn(s))}
 // Keep highlight offsets in the visible text, including matches that cross tags.
 const styles={b:'strong',i:'em',u:'u',s:'s',color:'span',te:'span',ano:'ruby'};
-function renderText(root,text,spans=[],hits=[]){
+function renderText(root,text,spans=[],hits=[],language=0){
   let pos=0,spanIndex=0,hitIndex=0;
   function fill(parent,end){
     while(pos<end){
       const span=spans[spanIndex];
       if(span?.start===pos){
         spanIndex++;
-        const tag=styles[span.kind];
-        const node=el(tag,tag==='span'?'emphasis':'');
+        // Only search rows open a dialog. Definitions sometimes refer to themselves.
+        const entry=language&&span.term&&glossary.get(span.term);
+        const tag=entry?'button':styles[span.kind];
+        const node=el(tag,entry?'emphasis term-link':tag==='span'?'emphasis':'');
+        if(entry){
+          node.type='button';
+          node.setAttribute('aria-haspopup','dialog');
+          node.onclick=()=>openTerm(entry,language);
+        }
         if(span.tone)node.setAttribute('data-tone',span.tone);
         fill(node,span.end);
         if(span.note){
           const rt=el('rt');
-          if(query.keyOnly)rt.textContent=span.note;else highlight(rt,span.note);
+          if(!language||query.keyOnly)rt.textContent=span.note;else highlight(rt,span.note);
           node.append(rt);
         }
         parent.append(node);
@@ -110,9 +119,74 @@ function renderText(root,text,spans=[],hits=[]){
   }
   fill(root,text.length);
 }
+function openTerm(entry,language){
+  const buttons=[1,2,3,4].map(i=>{
+    const b=el('button','',names[i]);
+    b.type='button';
+    b.onclick=()=>selectLanguage(i);
+    return b;
+  });
+  function selectLanguage(i){
+    buttons.forEach((b,j)=>pressed(b,j+1===i));
+    for(const [node,cell] of [[$('termTitle'),entry.Title?.[i]],[$('termDesc'),entry.Desc[i]]]){
+      node.replaceChildren();
+      const text=cell?.text??cell;
+      const missing=!text||/^\*{2,}$/.test(text);
+      node.lang=missing?'ko':i===2?'zh-Hans':codes[i];
+      if(missing)node.textContent='DB 미수록';
+      else renderText(node,text,cell.spans);
+      node.scrollTop=0;
+    }
+  }
+  $('termLanguages').replaceChildren(...buttons);
+  selectLanguage(language);
+  dialog.showModal();
+}
+$('termClose').onclick=()=>dialog.close();
+dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
+// Preserve both ends of long keys, including the numbers that distinguish related IDs.
+function makeKey(id){
+  const key=el('span','key');
+  const hits=query.keyOnly?matchesIn(id):[];
+  const suffix=id.match(/(?:_\d+)+$/)?.[0];
+  const cut=id.length<14?id.length:id.length-(suffix&&suffix.length<=12?suffix.length:7);
+  for(const [from,to] of [[0,cut],[cut,id.length]]){
+    const part=el('span');
+    const local=hits.filter(([a,b])=>a<to&&b>from)
+      .map(([a,b])=>[Math.max(a,from)-from,Math.min(b,to)-from]);
+    renderText(part,id.slice(from,to),[],local);
+    key.append(part);
+  }
+  return key;
+}
+const narrow=matchMedia('(max-width:720px)');
+function fitKeys(){
+  const keys=[...$('cards').querySelectorAll('.key')];
+  const overflow=keys.map(k=>narrow.matches&&
+    (k.firstElementChild.scrollWidth>k.firstElementChild.clientWidth||k.scrollWidth>k.clientWidth));
+  keys.forEach((key,i)=>{
+    const toggle=key.parentElement.classList.contains('key-toggle')?key.parentElement:null;
+    if(toggle&&(!narrow.matches||(!overflow[i]&&toggle.getAttribute('aria-expanded')==='false'))){
+      toggle.replaceWith(key);
+    }else if(!toggle&&overflow[i]){
+      const b=el('button','key-toggle');
+      b.type='button';
+      b.setAttribute('aria-label','전체 ID 보기: '+key.textContent);
+      b.setAttribute('aria-expanded','false');
+      b.onclick=()=>{
+        const open=b.getAttribute('aria-expanded')==='false';
+        b.setAttribute('aria-expanded',String(open));
+        b.setAttribute('aria-label',(open?'ID 접기: ':'전체 ID 보기: ')+key.textContent);
+        if(!open)fitKeys();
+      };
+      key.replaceWith(b);
+      b.append(key);
+    }
+  });
+}
+window.addEventListener('resize',fitKeys);
 function card(row){
-  const id=row[0],article=el('article'),head=el('div','cardhead'),key=el('div','key'),actions=el('div','actions');
-  if(query.keyOnly)highlight(key,id);else key.textContent=id;
+  const id=row[0],article=el('article'),head=el('div','cardhead'),key=makeKey(id),actions=el('div','actions');
   const pin=button('bookmark','북마크',()=>{
     if(books.has(id))books.delete(id);else books.add(id);
     pressed(pin,books.has(id));save('books',[...books]);
@@ -127,7 +201,7 @@ function card(row){
     if(missing){v.textContent=s?'원문 별표 처리':'DB 미수록';v.classList.add('missing')}
     else{
       const visible=cell.text??s;
-      renderText(v,visible,cell.spans,query.keyOnly?[]:matchesIn(visible));
+      renderText(v,visible,cell.spans,query.keyOnly?[]:matchesIn(visible),i);
     }
     const tag=el('span','lang '+codes[i],codes[i].toUpperCase());tag.setAttribute('aria-label',names[i]);
     r.append(tag,v);
@@ -145,6 +219,7 @@ function render(result){
   const {count,rows,page}=result;
   $('status').textContent=(saved?'북마크 ':'검색 결과 ')+fmt(count)+'건';
   $('cards').replaceChildren(...rows.map(card));
+  if(narrow.matches)fitKeys();
   $('pages').replaceChildren();
   if(!count){
     $('status').textContent=saved&&!books.size?'저장한 북마크가 없습니다.':'검색 결과가 없습니다.';
@@ -189,6 +264,7 @@ function run(page=1){
   worker.postMessage(query);
 }
 function reset(){
+  if(dialog.open)dialog.close();
   input.value=prev='';
   keyOnly.checked=false;
   saved=false;
@@ -199,12 +275,12 @@ function reset(){
 reset();
 window.addEventListener('pageshow',e=>{if(e.persisted)reset()});
 
-const worker=new Worker('worker.js?v=tones1');
+const worker=new Worker('worker.js?v=terms1');
 worker.onerror=()=>{failed=true;notice()};
 worker.onmessage=({data})=>{
   if(data.error){failed=true;notice();return}
   if(data.progress){progress=data.progress;notice();return}
-  if(data.ready){ready=true;notice();return}
+  if(data.ready){glossary=data.terms;ready=true;notice();return}
   if(data.serial===serial)render(data);
 };
 fetch('data/index.json').then(r=>r.json()).then(m=>{

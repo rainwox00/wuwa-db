@@ -11,8 +11,8 @@
       document.documentElement.classList.toggle('dark', localStorage.getItem('wavelex.light') === 'false');
     } catch {}
   </script>
-  <link rel="stylesheet" href="style.css?v=tones1">
-  <script defer src="app.js?v=tones1"></script>
+  <link rel="stylesheet" href="style.css?v=terms1">
+  <script defer src="app.js?v=terms1"></script>
 </head>
 <body>
   <main>
@@ -33,6 +33,16 @@
     <section id="cards" aria-label="검색 결과"></section>
     <nav id="pages" aria-label="페이지 이동"></nav>
   </main>
+  <dialog id="term" aria-labelledby="termTitle">
+    <div class="term-panel">
+      <div class="term-head">
+        <h2 id="termTitle" class="content"></h2>
+        <button type="button" id="termClose" data-icon="x" aria-label="용어 설명 닫기" autofocus></button>
+      </div>
+      <div id="termLanguages" role="group" aria-label="용어 설명 언어"></div>
+      <div id="termDesc" class="content" aria-live="polite" tabindex="0"></div>
+    </div>
+  </dialog>
   <div id="toast" role="status"></div>
 </body>
 </html>

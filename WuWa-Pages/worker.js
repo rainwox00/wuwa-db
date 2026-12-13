@@ -26,6 +26,7 @@ function formatted(raw,display=false){
     if(!display||!kind||kind==='word'||kind==='size'||kind==='SapTag')continue;
     if(!close){
       const span={kind,start:text.length};
+      if(kind==='te')span.term=/ href=(\d+)/.exec(m[0])?.[1];
       if(kind==='ano')span.note=value;
       if(kind==='color'&&value)span.tone=colorTone(value);
       stack.push(span);
@@ -61,6 +62,23 @@ async function loadPart(name){
   }
 }
 
+const displayCell=cell=>cell?.raw?formatted(cell.raw,true):cell;
+// Pair translations by term number only. Some items have a title but no description.
+function glossary(){
+  const terms=new Map();
+  for(const row of records){
+    if(!row[0].startsWith('Term'))continue;
+    const match=/^Term(\d+)_(Title|Desc)$/.exec(row[0]);
+    if(!match)continue;
+    const [,id,field]=match;
+    if(!terms.has(id))terms.set(id,{});
+    terms.get(id)[field]=row.map(displayCell);
+  }
+  for(const [id,entry] of terms){
+    if(!entry.Desc?.slice(1).some(cell=>cell&&!/^\*{2,}$/.test(cell.text??cell)))terms.delete(id);
+  }
+  return terms;
+}
 async function load(chunks){
   if(loading)return;
   loading=true;
@@ -77,15 +95,13 @@ async function load(chunks){
     await Promise.all(Array.from({length:4},fetchPart));
     records=records.concat(...parts);
     ready=true;
-    postMessage({ready:true});
+    postMessage({ready:true,terms:glossary()});
     if(pending)search(pending);
   }catch(error){postMessage({error:String(error)})}
 }
 function send(page){
   const offset=(page-1)*size;
-  const rows=matches.slice(offset,offset+size).map(i=>records[i].map(cell=>
-    cell?.raw?formatted(cell.raw,true):cell
-  ));
+  const rows=matches.slice(offset,offset+size).map(i=>records[i].map(displayCell));
   postMessage({serial:current,page,count:matches.length,rows});
 }
 function search({q,keyOnly=false,bookmarks,serial,page}){
