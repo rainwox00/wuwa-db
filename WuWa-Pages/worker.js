@@ -104,12 +104,20 @@ function send(page){
   const rows=matches.slice(offset,offset+size).map(i=>records[i].map(displayCell));
   postMessage({serial:current,page,count:matches.length,rows});
 }
-function search({q,keyOnly=false,bookmarks,serial,page}){
+function search({q,keyOnly=false,exact=false,bookmarks,serial,page}){
   current=serial;
   matches=[];
   const saved=bookmarks&&new Set(bookmarks);
   const term=q.toLowerCase(), fold=q.toUpperCase()!==term;
   const contains=s=>s.length>=term.length&&(fold?s.toLowerCase():s).includes(term);
+  function matchesCell(cell){
+    const text=cell.text??cell;
+    if(!exact)return contains(text)||(cell.notes&&contains(cell.notes));
+    // Compare the whole visible translation, excluding markup and pronunciation notes.
+    if(text.length<q.length&&!fold)return false;
+    const value=text.trim();
+    return (fold?value.toLowerCase():value)===term;
+  }
   // Each row is [ID, KO, ZH, EN, JA]. The two modes never overlap.
   const first=keyOnly?0:1,last=keyOnly?0:4;
   if(q||saved){
@@ -120,7 +128,7 @@ function search({q,keyOnly=false,bookmarks,serial,page}){
       for(let j=first;j<=last;j++){
         const cell=row[j];
         if(!cell)continue;
-        if(contains(cell.text??cell)||(cell.notes&&contains(cell.notes))){
+        if(matchesCell(cell)){
           matches.push(i);break
         }
       }

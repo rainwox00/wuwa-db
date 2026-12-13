@@ -107,6 +107,7 @@ mark{background:var(--match);color:var(--ink)}
   main{margin-top:14px;width:calc(100% - 24px)}
   h1{font-size:1.125rem}
   header{margin-bottom:10px}
+  .key-mode{gap:4px;padding:0 5px;font-size:.875rem}
   article{display:block;border-radius:9px;overflow:hidden}
   article+article{margin-top:16px;border-top:1px solid var(--divider)}
   .cardhead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px;align-items:center;padding:2px 0 2px 10px;background:#e9edf2;border-right:0;border-bottom:1px solid var(--divider)}

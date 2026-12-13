@@ -12,10 +12,10 @@
     } catch {}
   </script>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="style.css?v=type1">
+  <link rel="stylesheet" href="style.css?v=word1">
   <link rel="stylesheet" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400..700&amp;family=Noto+Sans+SC:wght@400..700&amp;display=swap" media="print" onload="this.media='all'">
-  <script defer src="app.js?v=type1"></script>
+  <script defer src="app.js?v=word1"></script>
 </head>
 <body>
   <main>
@@ -29,7 +29,8 @@
     <form id="search" role="search" autocomplete="off">
       <input id="q" type="text" aria-label="본문 검색" placeholder="텍스트 검색" enterkeyhint="search" autocapitalize="off" autocomplete="off" spellcheck="false">
       <button type="button" id="clear" aria-label="검색어 지우기" data-icon="x" hidden></button>
-      <label class="key-mode" title="체크하면 텍스트 ID에서만 검색합니다"><input id="keyOnly" type="checkbox" autocomplete="off">키 검색</label>
+      <label class="key-mode" title="본문 전체가 검색어와 일치하는 항목만 찾습니다"><input id="wordOnly" type="checkbox" autocomplete="off">단어</label>
+      <label class="key-mode" title="텍스트 ID에서만 검색합니다"><input id="keyOnly" type="checkbox" autocomplete="off">키</label>
       <button type="submit" aria-label="검색" data-icon="search"></button>
     </form>
     <div id="status" role="status"></div>
