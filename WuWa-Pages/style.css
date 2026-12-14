@@ -36,8 +36,8 @@ button[aria-pressed=true]{color:var(--focus)}
 button[aria-pressed=true] svg{fill:currentColor}
 button:disabled{opacity:.4;cursor:default}
 button:focus-visible,a:focus-visible{outline:2px solid var(--focus)}
-form{border:1px solid var(--edge);border-radius:7px;padding:4px 6px 4px 14px;gap:3px}
-form:focus-within{border-color:var(--focus);box-shadow:0 0 0 1px var(--focus)}
+#search{border:1px solid var(--edge);border-radius:7px;padding:4px 6px 4px 14px;gap:3px}
+#search:focus-within,#pageNumber:focus{border-color:var(--focus);box-shadow:0 0 0 1px var(--focus)}
 #q{width:100%;min-width:0;flex:1;outline:none;height:36px;padding:0}
 .key-mode{display:flex;align-items:center;gap:6px;padding:0 8px;height:36px;font-size:.9rem;white-space:nowrap;cursor:pointer;color:var(--muted);user-select:none}
 .key-mode input{width:15px;height:15px;margin:0;cursor:pointer;accent-color:var(--focus)}
@@ -93,10 +93,17 @@ html:has(#term[open]){overflow:hidden}
 #termDesc{padding:0;min-height:1.7em;line-height:1.7;overflow:auto;overscroll-behavior:contain;outline-offset:3px}
 .missing{color:var(--muted);font-size:.9rem}
 mark{background:var(--match);color:var(--ink)}
-#pages{justify-content:center;flex-wrap:wrap;gap:5px}
-#pages:not(:empty){margin:22px auto}
+#pages{flex-direction:column;gap:8px;margin:22px auto}
+#numbers{display:flex;justify-content:center;flex-wrap:wrap;gap:5px}
 #pages button{font-size:.94rem}
 #pages button[aria-current]{font-weight:bold}
+#jumpOpen,#jump button[type=submit]{border:1px solid var(--edge);min-width:52px}
+#pages #jumpOpen{font-size:1.2rem;line-height:1;padding:0 0 8px}
+#jump{gap:8px;color:var(--muted);font-size:.92rem}
+#pageNumber{width:76px;height:36px;font-size:1rem;color:var(--ink);text-align:center;border:1px solid var(--edge);border-radius:5px;outline:none}
+#pageTotal{white-space:nowrap;margin-right:4px}
+#jump button[type=submit]{font-weight:600;color:var(--ink);background:var(--cell)}
+#jump button[type=submit]:hover{background:var(--hover)}
 #toast:not(:empty){position:fixed;bottom:20px;left:50%;transform:translateX(-50%);text-align:center;background:var(--ink);color:var(--paper);font-size:.92rem;padding:9px 16px;border-radius:6px}
 [hidden]{display:none!important}
 @media(hover:hover) and (min-width:721px){
@@ -125,6 +132,8 @@ mark{background:var(--match);color:var(--ink)}
   .content{padding:8px}
   .row>button{margin-top:6px}
   article button{min-width:30px;min-height:30px}
-  #pages{gap:2px}
+  #numbers{gap:2px}
+  #numbers button{padding:6px 3px}
+  #jump{gap:5px}
   #toast:not(:empty){width:max-content;max-width:92%}
 }

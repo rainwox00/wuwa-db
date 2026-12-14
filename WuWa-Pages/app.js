@@ -72,7 +72,7 @@ $('saved').onclick=()=>{
   run();
 };
 document.addEventListener('keydown',e=>{
-  if(dialog.open||e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;
+  if(dialog.open||$('jump').contains(e.target)||e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;
   if(e.key==='/'&&document.activeElement!==input){e.preventDefault();input.focus();input.select()}
   if(e.key==='Escape'&&document.activeElement===input)$('clear').click();
 });
@@ -226,28 +226,61 @@ function card(row){
   actions.append(pin,button('copy','ID 복사',()=>copy(id)),button('all','4개 언어 전체 복사',copyAll));
   head.append(key,actions);article.append(head,rows);return article
 }
+function goToPage(page){
+  worker.postMessage({serial,nextPage:page});
+  $('status').scrollIntoView();
+}
+const pageNumber=$('pageNumber');
+function toggleJump(open){
+  $('jumpOpen').hidden=open;
+  $('jumpOpen').setAttribute('aria-expanded',String(open));
+  $('jump').hidden=!open;
+  if(open){
+    pageNumber.value=last.page;
+    pageNumber.setCustomValidity('');
+    $('pageTotal').textContent='/ 총 '+fmt(last.total)+'페이지';
+    pageNumber.focus();
+    pageNumber.select();
+    $('jump').scrollIntoView({block:'nearest'});
+  }
+}
+$('jumpOpen').onclick=()=>toggleJump(true);
+$('jumpClose').onclick=()=>{toggleJump(false);$('jumpOpen').focus()};
+$('jump').onkeydown=e=>{if(e.key==='Escape')$('jumpClose').click()};
+pageNumber.oninput=()=>pageNumber.setCustomValidity('');
+$('jump').onsubmit=e=>{
+  e.preventDefault();
+  const value=pageNumber.value.trim(),page=Number(value);
+  if(!/^\d+$/.test(value)||page<1||page>last.total){
+    pageNumber.setCustomValidity('1부터 '+fmt(last.total)+'까지의 정수를 입력해 주세요.');
+    pageNumber.select();
+    pageNumber.reportValidity();
+    return;
+  }
+  toggleJump(false);
+  goToPage(page);
+};
 function render(result){
   last=result;
-  const {count,rows,page}=result;
+  const {count,rows,page,total}=result;
   $('status').textContent=(saved?'북마크 ':'검색 결과 ')+fmt(count)+'건';
   $('cards').replaceChildren(...rows.map(card));
   if(narrow.matches)fitKeys();
-  $('pages').replaceChildren();
+  $('pages').hidden=!count||total<=1;
+  $('numbers').replaceChildren();
+  toggleJump(false);
   if(!count){
     $('status').textContent=saved&&!books.size?'저장한 북마크가 없습니다.':
       query.exact?'정확히 일치하는 항목이 없습니다.':'검색 결과가 없습니다.';
     return;
   }
-  const total=Math.ceil(count/15);
   if(total<=1)return;
   const start=Math.max(1,Math.min(page-2,total-4));
   for(const [label,p] of [['이전',page-1],...Array.from({length:Math.min(5,total)},(_,k)=>[start+k,start+k]),['다음',page+1]]){
     const b=el('button','',label);b.disabled=p<1||p>total;
     if(label===page)b.setAttribute('aria-current','page');
-    b.onclick=()=>{
-      worker.postMessage({serial,nextPage:p});
-      $('status').scrollIntoView()
-    };$('pages').append(b)
+    b.onclick=()=>goToPage(p);
+    $('numbers').append(b)
   }
 }
 
@@ -269,7 +302,7 @@ function run(page=1){
   last=null;
   $('status').replaceChildren();
   $('cards').replaceChildren();
-  $('pages').replaceChildren();
+  $('pages').hidden=true;
   if(!q&&!saved){query=null;return}
   query={q,keyOnly:keyOnly.checked,exact:wordOnly.checked,bookmarks:saved?[...books]:null,serial,page};
   if(saved&&!books.size){render({count:0,rows:[],page:1});return}
@@ -289,7 +322,7 @@ function reset(){
 reset();
 window.addEventListener('pageshow',e=>{if(e.persisted)reset()});
 
-const worker=new Worker('worker.js?v=word1');
+const worker=new Worker('worker.js?v=pages1');
 worker.onerror=()=>{failed=true;notice()};
 worker.onmessage=({data})=>{
   if(data.error){failed=true;notice();return}

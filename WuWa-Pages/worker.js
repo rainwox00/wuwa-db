@@ -1,5 +1,5 @@
 let records=[], matches=[], current=0, ready=false, pending, loading=false;
-const size=15;
+const size=10;
 // Some records use literal RGB/RGBA instead of the element name.
 const elementCodes=new Map([
   ['#1891e7','ice'],['#e15226','fire'],['#9656d8','thunder'],
@@ -100,9 +100,11 @@ async function load(chunks){
   }catch(error){postMessage({error:String(error)})}
 }
 function send(page){
+  const total=Math.ceil(matches.length/size);
+  page=Number.isInteger(page)?Math.max(1,Math.min(page,total)):1;
   const offset=(page-1)*size;
   const rows=matches.slice(offset,offset+size).map(i=>records[i].map(displayCell));
-  postMessage({serial:current,page,count:matches.length,rows});
+  postMessage({serial:current,page,total,count:matches.length,rows});
 }
 function search({q,keyOnly=false,exact=false,bookmarks,serial,page}){
   current=serial;
@@ -134,7 +136,7 @@ function search({q,keyOnly=false,exact=false,bookmarks,serial,page}){
       }
     }
   }
-  send(Math.min(page||1,Math.ceil(matches.length/size)||1));
+  send(page);
 }
 onmessage=({data})=>{
   if(data.chunks)load(data.chunks);
