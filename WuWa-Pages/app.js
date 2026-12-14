@@ -237,6 +237,7 @@ function toggleJump(open){
   $('jump').hidden=!open;
   if(open){
     pageNumber.value=last.page;
+    pageNumber.style.width='calc('+String(last.total).length+'ch + 12px)';
     pageNumber.setCustomValidity('');
     $('pageTotal').textContent='/ 총 '+fmt(last.total)+'페이지';
     pageNumber.focus();
