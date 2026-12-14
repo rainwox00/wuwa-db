@@ -231,7 +231,32 @@ function goToPage(page){
   $('status').scrollIntoView();
 }
 const pageNumber=$('pageNumber');
+const jumpViewport=window.visualViewport||window;
+let jumpFrame,jumpTimer;
+function alignMobileJump(){
+  const root=document.documentElement,view=window.visualViewport;
+  // Some keyboards shrink only the visual viewport. Allow scrolling past the layout bottom.
+  const height=view?.height??window.innerHeight;
+  const covered=Math.max(0,Math.round(root.clientHeight-height));
+  $('pages').style.paddingBottom=covered+'px';
+  const bottom=root.scrollHeight-covered;
+  window.scrollBy(0,bottom-height-(view?.pageTop??window.scrollY));
+}
+function scheduleJumpAlignment(){
+  cancelAnimationFrame(jumpFrame);
+  jumpFrame=requestAnimationFrame(()=>{
+    if(narrow.matches&&document.activeElement===pageNumber)alignMobileJump();
+    else $('pages').style.paddingBottom='';
+  });
+}
+function stopJumpAlignment(){
+  jumpViewport.removeEventListener('resize',scheduleJumpAlignment);
+  cancelAnimationFrame(jumpFrame);
+  clearTimeout(jumpTimer);
+  $('pages').style.paddingBottom='';
+}
 function toggleJump(open){
+  stopJumpAlignment();
   $('jumpOpen').hidden=open;
   $('jumpOpen').setAttribute('aria-expanded',String(open));
   $('jump').hidden=!open;
@@ -240,6 +265,17 @@ function toggleJump(open){
     pageNumber.style.width='calc('+String(last.total).length+'ch + 12px)';
     pageNumber.setCustomValidity('');
     $('pageTotal').textContent='/ 총 '+fmt(last.total)+'페이지';
+    if(narrow.matches){
+      alignMobileJump();
+      jumpViewport.addEventListener('resize',scheduleJumpAlignment);
+      // Keep focus synchronous with the tap so iOS opens the numeric keyboard.
+      pageNumber.focus({preventScroll:true});
+      pageNumber.select();
+      scheduleJumpAlignment();
+      // Safari can finish panning after its last viewport resize.
+      jumpTimer=setTimeout(scheduleJumpAlignment,500);
+      return;
+    }
     pageNumber.focus();
     pageNumber.select();
     $('jump').scrollIntoView({block:'nearest'});
@@ -297,6 +333,7 @@ function notice(){
   }
 }
 function run(page=1){
+  stopJumpAlignment();
   const q=input.value.trim();
   $('clear').hidden=!input.value;
   ++serial;
