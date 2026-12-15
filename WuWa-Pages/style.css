@@ -36,6 +36,16 @@ button[aria-pressed=true]{color:var(--focus)}
 button[aria-pressed=true] svg{fill:currentColor}
 button:disabled{opacity:.4;cursor:default}
 button:focus-visible,a:focus-visible{outline:2px solid var(--focus)}
+#lengthFilter{position:relative;white-space:nowrap}
+#lengthButton{gap:7px;padding:0 8px;font-size:.875rem}
+#lengthButton::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
+#lengthButton[aria-expanded=true]::after{transform:translateY(2px) rotate(225deg)}
+#lengthButton.active{color:var(--focus);background:var(--hover);font-weight:600}
+#lengthOptions{position:absolute;z-index:2;top:calc(100% + 5px);right:0;min-width:160px;padding:5px;background:var(--paper);border:1px solid var(--line);border-radius:9px;box-shadow:0 4px 16px #0002}
+#lengthHint{color:var(--muted);font-size:.8125rem;padding:6px 10px 9px;border-bottom:1px solid var(--line);margin-bottom:4px}
+#lengthOptions button{display:flex;width:100%;justify-content:space-between;min-height:38px;padding:6px 10px;color:var(--ink);font-size:.925rem}
+#lengthOptions [aria-pressed=true]{font-weight:600;color:var(--focus);background:var(--cell)}
+#lengthOptions [aria-pressed=true]::after{content:"";width:5px;height:10px;margin:0 4px 3px;border:solid currentColor;border-width:0 1.7px 1.7px 0;transform:rotate(45deg)}
 #search{border:1px solid var(--edge);border-radius:7px;padding:4px 6px 4px 14px;gap:3px}
 #search:focus-within,#pageNumber:focus{border-color:var(--focus);box-shadow:0 0 0 1px var(--focus)}
 #q{width:100%;min-width:0;flex:1;outline:none;height:36px;padding:0}
@@ -114,6 +124,7 @@ mark{background:var(--match);color:var(--ink)}
   main{margin-top:14px;width:calc(100% - 24px)}
   h1{font-size:1.125rem}
   header{margin-bottom:10px}
+  #lengthOptions button{min-height:42px}
   .key-mode{gap:4px;padding:0 5px;font-size:.875rem}
   article{display:block;border-radius:9px;overflow:hidden}
   article+article{margin-top:16px;border-top:1px solid var(--divider)}

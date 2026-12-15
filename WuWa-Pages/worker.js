@@ -106,7 +106,22 @@ function send(page){
   const rows=matches.slice(offset,offset+size).map(i=>records[i].map(displayCell));
   postMessage({serial:current,page,total,count:matches.length,rows});
 }
-function search({q,keyOnly=false,exact=false,bookmarks,serial,page}){
+// Count the Korean text as displayed, preserving spaces and punctuation.
+const graphemes=typeof Intl.Segmenter==='function'?new Intl.Segmenter('ko',{granularity:'grapheme'}):null;
+function matchesLength(cell,mode){
+  const text=cell?.text??cell;
+  if(!text||/^\*{2,}$/.test(text))return false;
+  let count=text.length;
+  // The common case is precomposed Hangul. Segment complex characters only near the cutoff.
+  if(count>=40&&/[\u{10000}-\u{10FFFF}\u1100-\u11FF\r\p{M}]/u.test(text)){
+    count=0;
+    for(const _ of graphemes?graphemes.segment(text):text.normalize().replace(/\r\n/g,'\n')){
+      if(++count>40)break;
+    }
+  }
+  return mode==='short'?count<=40:count>=40;
+}
+function search({q,keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,page}){
   current=serial;
   matches=[];
   const saved=bookmarks&&new Set(bookmarks);
@@ -126,14 +141,12 @@ function search({q,keyOnly=false,exact=false,bookmarks,serial,page}){
     for(let i=0;i<records.length;i++){
       const row=records[i];
       if(saved&&!saved.has(row[0]))continue;
-      if(!q){matches.push(i);continue}
-      for(let j=first;j<=last;j++){
+      let found=!q;
+      for(let j=first;!found&&j<=last;j++){
         const cell=row[j];
-        if(!cell)continue;
-        if(matchesCell(cell)){
-          matches.push(i);break
-        }
+        if(cell&&matchesCell(cell))found=true;
       }
+      if(found&&(lengthMode==='all'||matchesLength(row[1],lengthMode)))matches.push(i);
     }
   }
   send(page);

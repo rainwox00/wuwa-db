@@ -38,6 +38,8 @@ const fmt=n=>n.toLocaleString('ko-KR');
 const input=$('q');
 const keyOnly=$('keyOnly');
 const wordOnly=$('wordOnly');
+const lengthFilter=$('lengthFilter'),lengthButton=$('lengthButton'),lengthOptions=$('lengthOptions');
+let lengthMode='all';
 const dialog=$('term');
 let glossary=new Map();
 let saved=false,prev='',ready=false,serial=0,last,query,progress=0,failed=false;
@@ -57,6 +59,40 @@ function updatePrompt(){
   input.placeholder=prefix+(keyOnly.checked?'ID 검색':wordOnly.checked?'단어 검색':'텍스트 검색');
   input.setAttribute('aria-label',prefix+(keyOnly.checked?'ID 검색':wordOnly.checked?'단어 검색':'본문 검색'));
 }
+function showLengths(open){
+  lengthOptions.hidden=!open;
+  lengthButton.setAttribute('aria-expanded',String(open));
+}
+function setLength(mode){
+  lengthMode=mode;
+  for(const option of lengthOptions.querySelectorAll('button')){
+    pressed(option,option.value===mode);
+    if(option.value===mode)lengthButton.textContent=mode==='all'?'글자 수':option.textContent;
+  }
+  lengthButton.classList.toggle('active',mode!=='all');
+  showLengths(false);
+}
+lengthButton.onclick=()=>showLengths(lengthOptions.hidden);
+lengthOptions.onclick=e=>{
+  const option=e.target.closest('button');
+  if(!option)return;
+  const changed=lengthMode!==option.value;
+  setLength(option.value);
+  lengthButton.focus({preventScroll:true});
+  if(changed)run();
+};
+document.addEventListener('pointerdown',e=>{
+  if(!lengthOptions.hidden&&!lengthFilter.contains(e.target))showLengths(false);
+});
+document.addEventListener('focusin',e=>{
+  if(!lengthOptions.hidden&&!lengthFilter.contains(e.target))showLengths(false);
+});
+lengthFilter.onkeydown=e=>{
+  if(e.key==='Escape'&&!lengthOptions.hidden){
+    showLengths(false);
+    lengthButton.focus();
+  }
+};
 keyOnly.onchange=wordOnly.onchange=({target})=>{
   if(target.checked){
     const other=target===keyOnly?wordOnly:keyOnly;
@@ -308,6 +344,7 @@ function render(result){
   toggleJump(false);
   if(!count){
     $('status').textContent=saved&&!books.size?'저장한 북마크가 없습니다.':
+      lengthMode!=='all'?'글자 수 조건에 맞는 결과가 없습니다.':
       query.exact?'정확히 일치하는 항목이 없습니다.':'검색 결과가 없습니다.';
     return;
   }
@@ -342,7 +379,7 @@ function run(page=1){
   $('cards').replaceChildren();
   $('pages').hidden=true;
   if(!q&&!saved){query=null;return}
-  query={q,keyOnly:keyOnly.checked,exact:wordOnly.checked,bookmarks:saved?[...books]:null,serial,page};
+  query={q,keyOnly:keyOnly.checked,exact:wordOnly.checked,lengthMode,bookmarks:saved?[...books]:null,serial,page};
   if(saved&&!books.size){render({count:0,rows:[],page:1});return}
   notice();
   worker.postMessage(query);
@@ -352,6 +389,7 @@ function reset(){
   input.value=prev='';
   keyOnly.checked=false;
   wordOnly.checked=false;
+  setLength('all');
   saved=false;
   updatePrompt();
   pressed($('saved'),false);
@@ -360,7 +398,7 @@ function reset(){
 reset();
 window.addEventListener('pageshow',e=>{if(e.persisted)reset()});
 
-const worker=new Worker('worker.js?v=pages1');
+const worker=new Worker('worker.js?v=length1');
 worker.onerror=()=>{failed=true;notice()};
 worker.onmessage=({data})=>{
   if(data.error){failed=true;notice();return}
