@@ -148,3 +148,7 @@ mark{background:var(--match);color:var(--ink)}
   #jump{gap:5px}
   #toast:not(:empty){width:max-content;max-width:92%}
 }
+@media(max-width:350px){
+  header nav{gap:0}
+  #lengthButton{gap:5px;padding:0 5px;font-size:.8125rem}
+}
