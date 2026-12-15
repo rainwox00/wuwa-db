@@ -1,5 +1,31 @@
 let records=[], matches=[], current=0, ready=false, pending, loading=false;
 const size=10;
+let extraIds=new Map(),matchCount=0;
+const raw=cell=>cell?.raw??cell;
+// Bucket by one existing string to avoid copying long translations into a composite key.
+function addMatch(i,buckets){
+  matchCount++;
+  const row=records[i];
+  const key=raw(row[1]||row[2]||row[3]||row[4]);
+  if(!key){matches.push(i);return}
+  const bucket=buckets.get(key);
+  if(bucket===undefined)buckets.set(key,i);
+  else{
+    const candidates=Array.isArray(bucket)?bucket:[bucket];
+    for(const j of candidates){
+      const other=records[j];
+      if(raw(row[1])===raw(other[1])&&raw(row[2])===raw(other[2])&&
+         raw(row[3])===raw(other[3])&&raw(row[4])===raw(other[4])){
+        if(!extraIds.has(j))extraIds.set(j,[]);
+        extraIds.get(j).push(row[0]);
+        return;
+      }
+    }
+    candidates.push(i);
+    buckets.set(key,candidates);
+  }
+  matches.push(i);
+}
 // Some records use literal RGB/RGBA instead of the element name.
 const elementCodes=new Map([
   ['#1891e7','ice'],['#e15226','fire'],['#9656d8','thunder'],
@@ -103,8 +129,10 @@ function send(page){
   const total=Math.ceil(matches.length/size);
   page=Number.isInteger(page)?Math.max(1,Math.min(page,total)):1;
   const offset=(page-1)*size;
-  const rows=matches.slice(offset,offset+size).map(i=>records[i].map(displayCell));
-  postMessage({serial:current,page,total,count:matches.length,rows});
+  const rows=matches.slice(offset,offset+size).map(i=>({
+    row:records[i].map(displayCell),ids:extraIds.get(i)||[]
+  }));
+  postMessage({serial:current,page,total,count:matchCount,groups:matches.length,rows});
 }
 // Count the Korean text as displayed, preserving spaces and punctuation.
 const graphemes=typeof Intl.Segmenter==='function'?new Intl.Segmenter('ko',{granularity:'grapheme'}):null;
@@ -121,13 +149,11 @@ function matchesLength(cell,mode){
   }
   return mode==='short'?count<=40:count>=40;
 }
-function search({q,keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,page}){
-  current=serial;
-  matches=[];
-  const saved=bookmarks&&new Set(bookmarks);
+function matcher(q,exact=false){
   const term=q.toLowerCase(), fold=q.toUpperCase()!==term;
   const contains=s=>s.length>=term.length&&(fold?s.toLowerCase():s).includes(term);
-  function matchesCell(cell){
+  return function matchesCell(cell){
+    if(!cell)return false;
     const text=cell.text??cell;
     if(!exact)return contains(text)||(cell.notes&&contains(cell.notes));
     // Compare the whole visible translation, excluding markup and pronunciation notes.
@@ -135,7 +161,15 @@ function search({q,keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,p
     const value=text.trim();
     return (fold?value.toLowerCase():value)===term;
   }
-  // Each row is [ID, KO, ZH, EN, JA]. The two modes never overlap.
+}
+function search({q,within='',keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,page}){
+  current=serial;
+  matches=[];
+  extraIds=new Map();
+  matchCount=0;
+  const buckets=new Map(),saved=bookmarks&&new Set(bookmarks);
+  const matchesCell=matcher(q,exact),refine=within&&matcher(within);
+  // The second term always narrows the matching IDs by translation text.
   const first=keyOnly?0:1,last=keyOnly?0:4;
   if(q||saved){
     for(let i=0;i<records.length;i++){
@@ -146,7 +180,9 @@ function search({q,keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,p
         const cell=row[j];
         if(cell&&matchesCell(cell))found=true;
       }
-      if(found&&(lengthMode==='all'||matchesLength(row[1],lengthMode)))matches.push(i);
+      if(!found||lengthMode!=='all'&&!matchesLength(row[1],lengthMode))continue;
+      if(refine&&!refine(row[1])&&!refine(row[2])&&!refine(row[3])&&!refine(row[4]))continue;
+      addMatch(i,buckets);
     }
   }
   send(page);

@@ -12,10 +12,10 @@
     } catch {}
   </script>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="style.css?v=length2">
+  <link rel="stylesheet" href="style.css?v=results1">
   <link rel="stylesheet" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400..700&amp;family=Noto+Sans+SC:wght@400..700&amp;display=swap" media="print" onload="this.media='all'">
-  <script defer src="app.js?v=length1"></script>
+  <script defer src="app.js?v=results1"></script>
 </head>
 <body>
   <main>
@@ -42,7 +42,15 @@
       <label class="key-mode" title="텍스트 ID에서만 검색합니다"><input id="keyOnly" type="checkbox" autocomplete="off">키</label>
       <button type="submit" aria-label="검색" data-icon="search"></button>
     </form>
-    <div id="status" role="status"></div>
+    <div id="resultBar">
+      <div id="status" role="status"></div>
+      <button id="refineOpen" aria-controls="refine" aria-expanded="false" data-icon="search" hidden>결과 내 검색</button>
+    </div>
+    <form id="refine" autocomplete="off" hidden>
+      <input id="within" placeholder="결과 내 검색" aria-label="결과 내 검색" enterkeyhint="search" autocapitalize="off" spellcheck="false">
+      <button type="submit" aria-label="추가 검색 실행" data-icon="search"></button>
+      <button id="refineClose" type="button" aria-label="결과 내 검색 해제" title="결과 내 검색 해제" data-icon="x"></button>
+    </form>
     <section id="cards" aria-label="검색 결과"></section>
     <nav id="pages" aria-label="페이지 이동" hidden>
       <div id="numbers"></div>
@@ -59,6 +67,7 @@
       </form>
     </nav>
   </main>
+  <button id="toTop" aria-label="맨 위로" title="맨 위로" data-icon="up" hidden></button>
   <dialog id="term" aria-labelledby="termTitle">
     <div class="term-panel">
       <div class="term-head">
