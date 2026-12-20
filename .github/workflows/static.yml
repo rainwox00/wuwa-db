@@ -27,6 +27,41 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Identify new translation IDs since the previous DB
+        shell: python
+        run: |
+          import gzip, json, subprocess
+          from pathlib import Path
+          root = Path('WuWa-Pages/data')
+          index = root / 'index.json'
+          data = json.loads(index.read_bytes())
+
+          def git(*args):
+              return subprocess.check_output(['git', *args])
+
+          def ids(meta, rev=None):
+              for name in meta['chunks']:
+                  path = root / name
+                  raw = git('show', f'{rev}:{path.as_posix()}') if rev else path.read_bytes()
+                  for row in json.loads(gzip.decompress(raw)):
+                      yield row[0]
+
+          # Ignore UI commits and metadata-only changes.
+          for rev in git('log', '--format=%H', '--', index.as_posix()).decode().splitlines():
+              old = json.loads(git('show', f'{rev}:{index.as_posix()}'))
+              if old['chunks'] != data['chunks']:
+                  previous = set(ids(old, rev))
+                  assert len(previous) == old['total']
+                  break
+          else:
+              previous = set()
+
+          current = list(ids(data))
+          assert len(current) == len(set(current)) == data['total']
+          data['latest'] = [i for i, key in enumerate(current) if key not in previous]
+          print('New IDs:', len(data['latest']))
+          index.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')), encoding='utf8')
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
