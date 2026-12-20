@@ -1,3 +1,4 @@
+let latestIndices=new Set();
 let records=[], matches=[], current=0, ready=false, pending, loading=false;
 const size=10;
 let extraIds=new Map(),matchCount=0;
@@ -162,7 +163,7 @@ function matcher(q,exact=false){
     return (fold?value.toLowerCase():value)===term;
   }
 }
-function search({q,within='',keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,page}){
+function search({q,latest=false,within='',keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,page}){
   current=serial;
   matches=[];
   extraIds=new Map();
@@ -171,9 +172,10 @@ function search({q,within='',keyOnly=false,exact=false,lengthMode='all',bookmark
   const matchesCell=matcher(q,exact),refine=within&&matcher(within);
   // The second term always narrows the matching IDs by translation text.
   const first=keyOnly?0:1,last=keyOnly?0:4;
-  if(q||saved){
+  if(q||saved||latest){
     for(let i=0;i<records.length;i++){
       const row=records[i];
+      if(latest&&!latestIndices.has(i))continue;
       if(saved&&!saved.has(row[0]))continue;
       let found=!q;
       for(let j=first;!found&&j<=last;j++){
@@ -188,7 +190,7 @@ function search({q,within='',keyOnly=false,exact=false,lengthMode='all',bookmark
   send(page);
 }
 onmessage=({data})=>{
-  if(data.chunks)load(data.chunks);
+  if(data.chunks){latestIndices=new Set(data.latestIndices);load(data.chunks)}
   else if(data.nextPage){if(data.serial===current)send(data.nextPage)}
   else if(ready)search(data);
   else pending=data;

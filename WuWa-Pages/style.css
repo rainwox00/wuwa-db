@@ -183,3 +183,17 @@ mark{background:var(--match);color:var(--ink)}
   header nav{gap:0}
   #lengthButton{gap:5px;padding:0 5px;font-size:.8125rem}
 }
+
+#latest{font-size:.875rem;white-space:nowrap;padding:0 8px}
+#latest[aria-pressed=true]{background:var(--focus);color:var(--paper);font-weight:600}
+@media(max-width:420px){
+  header nav{gap:0}
+  #latest,#lengthButton{padding:0 5px;font-size:.8125rem}
+  #lengthButton{gap:5px}
+  h1{font-size:clamp(.94rem,4.65vw,1.125rem)}
+}
+@media(max-width:350px){
+  header{flex-wrap:wrap}
+  header nav{margin-left:auto}
+  #latest,#lengthButton{padding:0 3px}
+}

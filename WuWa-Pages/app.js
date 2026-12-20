@@ -40,6 +40,15 @@ const input=$('q');
 const keyOnly=$('keyOnly');
 const wordOnly=$('wordOnly');
 const lengthFilter=$('lengthFilter'),lengthButton=$('lengthButton'),lengthOptions=$('lengthOptions');
+let latest=false;
+function setLatest(value){
+  latest=value;
+  pressed($('latest'),latest);
+}
+$('latest').onclick=()=>{
+  setLatest(!latest);
+  run();
+};
 let lengthMode='all';
 const dialog=$('term');
 let glossary=new Map();
@@ -148,7 +157,8 @@ $('saved').onclick=()=>{
   saved=!saved;pressed($('saved'),saved);
   if(saved){
     previous={q:query?.q??input.value,draft:input.value,page:last?.page||1,y:scrollY>90?scrollY:readingY,
-      key:keyOnly.checked,word:wordOnly.checked,lengthMode,within,open:!refine.hidden,expanded:[...expanded]};
+      key:keyOnly.checked,word:wordOnly.checked,latest,lengthMode,within,open:!refine.hidden,expanded:[...expanded]};
+    setLatest(false);
     input.value='';
     keyOnly.checked=wordOnly.checked=false;
     setLength('all');
@@ -157,6 +167,7 @@ $('saved').onclick=()=>{
     input.value=previous.q;
     keyOnly.checked=previous.key;
     wordOnly.checked=previous.word;
+    setLatest(previous.latest);
     setLength(previous.lengthMode);
     showRefine(previous.open);
     withinInput.value=within=previous.within;
@@ -449,7 +460,7 @@ $('jump').onsubmit=e=>{
 function render(result){
   last=result;
   const {count,groups,rows,page,total}=result;
-  $('status').textContent=(saved?'북마크 ':'검색 결과 ')+fmt(count)+'건';
+  $('status').textContent=(saved?'북마크 ':latest?'최신 결과 ':'검색 결과 ')+fmt(count)+'건';
   if(groups<count)$('status').append(el('span','group-count','중복 제외 '+fmt(groups)+'건'));
   $('refineOpen').hidden=!count&&refine.hidden;
   $('cards').replaceChildren(...rows.map(card));
@@ -506,8 +517,8 @@ function run(page=1,restore=null,q=input.value.trim()){
   $('status').replaceChildren();
   $('cards').replaceChildren();
   $('pages').hidden=true;
-  if(!q&&!saved){query=restoreView=null;return}
-  query={q,within,keyOnly:keyOnly.checked,exact:wordOnly.checked,lengthMode,bookmarks:saved?[...books]:null,serial,page};
+  if(!q&&!saved&&!latest){query=restoreView=null;return}
+  query={q,within,latest,keyOnly:keyOnly.checked,exact:wordOnly.checked,lengthMode,bookmarks:saved?[...books]:null,serial,page};
   if(saved&&!books.size){render({count:0,rows:[],page:1});return}
   notice();
   worker.postMessage(query);
@@ -520,6 +531,7 @@ function reset(){
   keyOnly.checked=false;
   wordOnly.checked=false;
   setLength('all');
+  setLatest(false);
   saved=false;
   updatePrompt();
   pressed($('saved'),false);
@@ -528,7 +540,7 @@ function reset(){
 reset();
 window.addEventListener('pageshow',e=>{if(e.persisted)reset()});
 
-const worker=new Worker('worker.js?v=results1');
+const worker=new Worker('worker.js?v=latest1');
 worker.onerror=()=>{failed=true;notice()};
 worker.onmessage=({data})=>{
   if(data.error){failed=true;notice();return}
@@ -536,6 +548,7 @@ worker.onmessage=({data})=>{
   if(data.ready){glossary=data.terms;ready=true;notice();return}
   if(data.serial===serial)render(data);
 };
-fetch('data/index.json').then(r=>r.json()).then(m=>{
-  worker.postMessage({chunks:m.chunks});
+fetch('data/index.json?v=latest1',{cache:'no-cache'}).then(r=>r.json()).then(m=>{
+  if(!Array.isArray(m.latest))throw Error('Missing latest index');
+  worker.postMessage({chunks:m.chunks,latestIndices:m.latest});
 }).catch(()=>{failed=true;notice()});
