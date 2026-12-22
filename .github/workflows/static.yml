@@ -28,7 +28,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Identify new translation IDs since the previous DB
+      - name: Identify new IDs and newly available translations
         shell: python
         run: |
           import gzip, json, subprocess
@@ -40,27 +40,31 @@ jobs:
           def git(*args):
               return subprocess.check_output(['git', *args])
 
-          def ids(meta, rev=None):
+          def entries(meta, rev=None):
               for name in meta['chunks']:
                   path = root / name
                   raw = git('show', f'{rev}:{path.as_posix()}') if rev else path.read_bytes()
                   for row in json.loads(gzip.decompress(raw)):
-                      yield row[0]
+                      # One bit per language with actual text, excluding masked placeholders.
+                      available = sum(1 << j for j, cell in enumerate(row[1:])
+                                      if cell and cell.strip('*').strip())
+                      yield row[0], available
 
           # Ignore UI commits and metadata-only changes.
           for rev in git('log', '--format=%H', '--', index.as_posix()).decode().splitlines():
               old = json.loads(git('show', f'{rev}:{index.as_posix()}'))
               if old['chunks'] != data['chunks']:
-                  previous = set(ids(old, rev))
+                  previous = dict(entries(old, rev))
                   assert len(previous) == old['total']
                   break
           else:
-              previous = set()
+              previous = {}
 
-          current = list(ids(data))
-          assert len(current) == len(set(current)) == data['total']
-          data['latest'] = [i for i, key in enumerate(current) if key not in previous]
-          print('New IDs:', len(data['latest']))
+          current = list(entries(data))
+          assert len(current) == len(dict(current)) == data['total']
+          data['latest'] = [i for i, (key, mask) in enumerate(current)
+                            if key not in previous or mask & ~previous[key]]
+          print('New or unlocked IDs:', len(data['latest']))
           index.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')), encoding='utf8')
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
