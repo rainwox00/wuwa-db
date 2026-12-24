@@ -117,10 +117,176 @@ $('theme').onclick=()=>{
   const light=document.documentElement.classList.contains('dark');
   theme(light);save('light',light);
 };
+const scene=$('scene');
+const scopes=$('scopes');
+const prompts={all:'텍스트 검색',dialogue:'대사 검색',speaker:'화자 이름',mention:'언급된 이름',quest:'임무명 검색'};
+const hints={all:'',dialogue:'장면에 연결된 대사와 선택지만 찾습니다.',speaker:'이름으로 직접 한 대사를 찾습니다. 결과 내 검색으로 대사를 좁힐 수 있어요.',
+  mention:'다른 화자가 본문에서 이름을 언급한 대사를 찾습니다. 동명이인이나 부분 일치가 포함될 수 있어요.',
+  quest:'임무명이나 장면 ID로 해당 장면의 대사와 선택지를 찾습니다.'};
+let scope='all',noScenes=false;
+function setScope(value){
+  scope=noScenes?'all':value;
+  for(const b of scopes.children)pressed(b,b.value===scope);
+  $('scopeHint').hidden=!noScenes&&!hints[scope];
+  $('scopeHint').textContent=noScenes?'장면 데이터를 불러오지 못해 본문 검색만 가능합니다. 새로고침해 주세요.':hints[scope];
+}
+scopes.onclick=e=>{
+  const b=e.target.closest('button');
+  if(!b||b.value===scope)return;
+  setScope(b.value);
+  keyOnly.checked=false;
+  showRefine(false);
+  updatePrompt();
+  run();
+  if(!input.value)input.focus();
+};
+function sourceName(who,name,flag){
+  if(who===-1)return '선택지';
+  if(who===-2)return '내레이션';
+  if(flag===3)return '화자 불일치';
+  if(flag===2)return '화자 확인 보류';
+  if(who>=140&&who<=149)return '배역 미확정';
+  if(!name||/^\*+$/.test(name))return who?'화자 미상':'화자 표기 없음';
+  return name.replace(/^\{message\}\s*/,'').replaceAll('{PlayerName}','방랑자');
+}
+function addContext(head,links,source){
+  if(!links?.length){
+    if(source)head.append(el('div','source-label',source));
+    return;
+  }
+  const box=el('div','sources');
+  for(const [i,c] of links.entries()){
+    const b=el('button','source-link');
+    b.type='button';
+    b.setAttribute('aria-haspopup','dialog');
+    const name=sourceName(c.who,c.name,c.flag)+(c.flag===6?' · 표기 차이':'');
+    const info=el('span','source-text');
+    info.append(el('strong','',name),el('span','',c.title||'장면 '+c.id.split('_').slice(-2).join('–')));
+    b.title=c.id;
+    b.append(info,el('span','scene-open','장면 보기'));
+    b.onclick=()=>worker.postMessage({sceneRef:c.ref,serial});
+    if(i>0)b.hidden=true;
+    box.append(b);
+  }
+  if(links.length>1){
+    const more=el('button','more-scenes','다른 장면 '+(links.length-1)+'개');
+    more.setAttribute('aria-expanded','false');
+    more.onclick=()=>{
+      const open=more.getAttribute('aria-expanded')==='false';
+      more.setAttribute('aria-expanded',String(open));
+      more.textContent=open?'접기':'다른 장면 '+(links.length-1)+'개';
+      for(const b of [...box.children].slice(1,-1))b.hidden=!open;
+    };
+    box.append(more);
+  }
+  head.append(box);
+}
+function showScene(data){
+  const list=$('sceneList'),info=$('sourceInfo'),origin=data.ref%65536;
+  let selected=origin;
+  const controls=languageOrder.map(i=>{
+    const b=el('button','',names[i]);
+    b.onclick=()=>paint(i);
+    return b;
+  });
+  $('sceneLang').replaceChildren(...controls);
+  function describeLine(){
+    const l=data.lines[selected];
+    const state={1:'앙코모에 표기 일치',2:'설치본과 대조 보류',3:'화자 표기 불일치 · 확인 보류',
+      4:'앙코모에와 띄어쓰기 차이',5:'앙코모에와 익명 표기 차이',6:'한글 표기 차이 · 영·일·중 화자명 일치'}[l.flag]||'앙코모에 대조 미확인';
+    info.replaceChildren(el('div','',data.id),el('div','',l.key+(l.who>0?' · 화자 ID '+l.who:'')));
+    if(l.flag===2||l.flag===3||(l.who>=140&&l.who<=149))info.append(el('div','','DB 표기 · '+(l.names[0]||'이름 없음')));
+    if(l.alternate)info.append(el('div','','한국어 DB · '+l.names[0]+' / 앙코모에 · '+l.alternate));
+    if(l.episode){
+      const a=el('a','',state+' ↗');
+      a.href='https://encore.moe/story/'+l.episode+'?lang=ko';
+      a.rel='noopener noreferrer';a.target='_blank';info.append(a);
+    }else if(l.who>0)info.append(el('div','',state));
+    info.append(el('div','','선택지는 분기별로 함께 표시됩니다. 실제 진행 순서는 선택에 따라 달라질 수 있습니다.'));
+    $('sceneCount').textContent=(selected+1)+' / '+data.lines.length;
+    $('backToLine').disabled=selected===origin;
+  }
+  function jump(n,scroll=true){
+    if(!list.children[n])return;
+    list.children[selected]?.removeAttribute('aria-current');
+    selected=n;
+    const row=list.children[n];row.setAttribute('aria-current','true');
+    describeLine();
+    if(scroll)requestAnimationFrame(()=>{
+      list.scrollTop+=row.getBoundingClientRect().top-list.getBoundingClientRect().top-Math.max(0,(list.clientHeight-row.offsetHeight)/2);
+    });
+  }
+  function paint(lang){
+    controls.forEach((b,j)=>pressed(b,languageOrder[j]===lang));
+    $('sceneTitle').textContent=data.titles[lang-1]||data.titles[0]||'장면 전체 보기';
+    $('sceneTip').textContent=data.tips[lang-1]||data.tips[0]||data.id;
+    const fragment=document.createDocumentFragment();
+    for(const [j,l] of data.lines.entries()){
+      const line=el('div','scene-line'+(l.who===-1?' choice':''));
+      const head=el('div','speaker-row');
+      const speaker=sourceName(l.who,l.names[lang-1]||l.names[0],l.flag);
+      const searchable=l.who>0&&l.names[0]&&!/[?？]/.test(speaker)&&!/^\*+$/.test(l.names[0])&&
+        l.flag!==2&&l.flag!==3&&(l.who<140||l.who>149);
+      const name=el(searchable?'button':'strong','speaker-name',speaker);
+      if(searchable){
+        name.title='이 화자의 대사 검색';
+        name.onclick=()=>{
+          scene.close();
+          if(saved)$('saved').click();
+          setScope('speaker');setLength('all');setLatest(false);
+          keyOnly.checked=wordOnly.checked=false;
+          showRefine(false);
+          input.value=sourceName(l.who,l.names[0],l.flag);
+          updatePrompt();
+          run();window.scrollTo(0,0);
+        };
+      }
+      head.append(name);
+      if(l.flag===6&&lang===1){
+        const diff=el('button','branch','표기 차이');
+        diff.onclick=()=>{jump(j);if(info.hidden)$('sceneInfo').click()};
+        head.append(diff);
+      }
+      if(l.jump>0){
+        const go=el('button','branch',(l.who===-1?'분기':'이어지는 대사')+' '+l.jump+(l.jump-1<j?' ↖':' ↘'));
+        go.onclick=()=>jump(l.jump-1);
+        head.append(go);
+      }else if(l.jump===-1)head.append(el('small','','대화 종료'));
+      const pick=el('button','line-number',String(j+1));
+      pick.title='이 대사 선택';pick.setAttribute('aria-label',(j+1)+'번째 항목 선택');
+      pick.onclick=()=>jump(j,false);
+      head.append(pick);
+      const cell=l.cells?.[lang-1],s=cell?.text??cell;
+      const v=el('div','content');v.lang=lang===2?'zh-Hans':codes[lang];
+      if(!s||/^\*+$/.test(s)){v.textContent=s?'원문 별표 처리':'DB 미수록';v.classList.add('missing')}
+      else{
+        renderText(v,s,cell.spans,matchesIn(s),lang);
+        head.append(copyButton('copy',names[lang]+' 원문 복사',()=>cell.raw??cell));
+      }
+      line.append(head,v);
+      line.onclick=e=>{if(!e.target.closest('button')&&!getSelection()?.toString())jump(j,false)};
+      fragment.append(line);
+    }
+    list.replaceChildren(fragment);
+    jump(selected);
+  }
+  $('sceneInfo').setAttribute('aria-expanded','false');info.hidden=true;
+  $('sceneInfo').onclick=()=>{
+    info.hidden=!info.hidden;
+    $('sceneInfo').setAttribute('aria-expanded',String(!info.hidden));
+    jump(selected);
+  };
+  $('backToLine').onclick=()=>jump(origin);
+  scene.showModal();
+  paint(1);
+}
+$('sceneClose').onclick=()=>scene.close();
+scene.onclick=e=>{if(e.target===scene)scene.close()};
+scene.onclose=()=>{$('sceneList').replaceChildren();$('sceneLang').replaceChildren();$('sourceInfo').replaceChildren();$('sceneInfo').onclick=$('backToLine').onclick=null};
 function updatePrompt(){
   const prefix=saved?'북마크에서 ':'';
-  input.placeholder=prefix+(keyOnly.checked?'ID 검색':wordOnly.checked?'단어 검색':'텍스트 검색');
-  input.setAttribute('aria-label',prefix+(keyOnly.checked?'ID 검색':wordOnly.checked?'단어 검색':'본문 검색'));
+  input.placeholder=prefix+(keyOnly.checked?'ID 검색':wordOnly.checked&&scope==='all'?'단어 검색':prompts[scope]);
+  input.setAttribute('aria-label',input.placeholder);
 }
 function showLengths(open){
   lengthOptions.hidden=!open;
@@ -158,6 +324,7 @@ lengthFilter.onkeydown=e=>{
 };
 keyOnly.onchange=wordOnly.onchange=({target})=>{
   if(target.checked){
+    if(target===keyOnly)setScope('all');
     const other=target===keyOnly?wordOnly:keyOnly;
     other.checked=false;
   }
@@ -167,14 +334,16 @@ keyOnly.onchange=wordOnly.onchange=({target})=>{
 $('saved').onclick=()=>{
   saved=!saved;pressed($('saved'),saved);
   if(saved){
-    previous={q:query?.q??input.value,draft:input.value,page:last?.page||1,y:scrollY>90?scrollY:readingY,
+    previous={scope,q:query?.q??input.value,draft:input.value,page:last?.page||1,y:scrollY>90?scrollY:readingY,
       key:keyOnly.checked,word:wordOnly.checked,latest,lengthMode,within,open:!refine.hidden,expanded:[...expanded]};
+    setScope('all');
     setLatest(false);
     input.value='';
     keyOnly.checked=wordOnly.checked=false;
     setLength('all');
     showRefine(false);
   }else{
+    setScope(previous.scope);
     input.value=previous.q;
     keyOnly.checked=previous.key;
     wordOnly.checked=previous.word;
@@ -193,7 +362,7 @@ $('saved').onclick=()=>{
   }
 };
 document.addEventListener('keydown',e=>{
-  if(dialog.open||$('jump').contains(e.target)||e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;
+  if(dialog.open||scene.open||$('jump').contains(e.target)||e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;
   if(refine.contains(e.target)){
     if(e.key==='Escape')$('refineClose').click();
     return;
@@ -215,7 +384,7 @@ function hitsFor(s,q,exact){
   return Array.from(s.matchAll(new RegExp(term,'gi')),m=>[m.index,m.index+m[0].length]);
 }
 function matchesIn(s){
-  const hits=query.keyOnly?[]:hitsFor(s,query.q,query.exact);
+  const hits=query.keyOnly||query.scope==='speaker'||query.scope==='quest'?[]:hitsFor(s,query.q,query.exact);
   if(!query.within)return hits;
   const joined=[];
   for(const hit of hits.concat(hitsFor(s,query.within)).sort((a,b)=>a[0]-b[0])){
@@ -370,7 +539,7 @@ function duplicates(id,ids){
   box.append(toggle,list);
   return box;
 }
-function card({row,ids}){
+function card({row,ids,links,source}){
   const id=row[0],article=el('article'),head=el('div','cardhead'),key=makeKey(id),actions=idActions(id);
   const rows=el('div','rows'),text=[];
   for(const i of languageOrder){
@@ -391,6 +560,7 @@ function card({row,ids}){
   ).join('\n\n');
   actions.append(copyButton('all','4개 언어 전체 복사',copyAll));
   head.append(key,actions);
+  addContext(head,links,source);
   if(ids.length)head.append(duplicates(id,ids));
   article.append(head,rows);return article
 }
@@ -536,13 +706,15 @@ function run(page=1,restore=null,q=input.value.trim()){
   $('cards').replaceChildren();
   $('pages').hidden=true;
   if(!q&&!saved&&!latest){searching(false);query=restoreView=null;return}
-  query={q,within,latest,keyOnly:keyOnly.checked,exact:wordOnly.checked,lengthMode,bookmarks:saved?[...books]:null,serial,page};
+  query={q,scope,within,latest,keyOnly:keyOnly.checked,exact:wordOnly.checked,lengthMode,bookmarks:saved?[...books]:null,serial,page};
   if(saved&&!books.size){render({count:0,rows:[],page:1});return}
   notice();
   worker.postMessage(query);
 }
 function reset(){
   if(dialog.open)dialog.close();
+  if(scene.open)scene.close();
+  setScope('all');
   input.value='';
   previous=null;
   showRefine(false);
@@ -558,15 +730,23 @@ function reset(){
 reset();
 window.addEventListener('pageshow',e=>{if(e.persisted)reset()});
 
-const worker=new Worker('worker.js?v=latest1');
+const worker=new Worker('worker.js?v=story1');
 worker.onerror=()=>{failed=true;notice()};
 worker.onmessage=({data})=>{
   if(data.error){failed=true;notice();return}
   if(data.progress){progress=data.progress;notice();return}
-  if(data.ready){glossary=data.terms;ready=true;notice();return}
+  if(data.ready){
+    glossary=data.terms;ready=true;
+    if(!data.storyReady){
+      noScenes=true;scopes.hidden=true;setScope('all');updatePrompt();
+      if(query&&query.scope!=='all')run();
+    }
+    notice();return;
+  }
+  if(data.scene){if(data.serial===serial&&!scene.open)showScene(data.scene);return}
   if(data.serial===serial)render(data);
 };
 fetch('data/index.json?v=latest1',{cache:'no-cache'}).then(r=>r.json()).then(m=>{
   if(!Array.isArray(m.latest))throw Error('Missing latest index');
-  worker.postMessage({chunks:m.chunks,latestIndices:m.latest});
+  worker.postMessage({chunks:m.chunks,latestIndices:m.latest,version:m.version});
 }).catch(()=>{failed=true;notice()});

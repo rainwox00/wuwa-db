@@ -106,10 +106,128 @@ function glossary(){
   }
   return terms;
 }
-async function load(chunks){
+
+// Each index entry refers to one occurrence, not a translation string.
+let scenes=[], storyRefs=new Map(), questKeys={}, nameRows=new Map(), storyReady=false;
+const positions=new Map();
+const textOf=c=>c?.text??c??'';
+const visible=s=>s&&!/^\*+$/.test(s);
+const label=(key,lang=1)=>textOf(records[positions.get(key)]?.[lang]);
+const roleLabel=(id,lang=1)=>id===-1?'선택지':id===-2?'내레이션':
+  textOf(nameRows.get(id)?.[lang]);
+const uncertain=(id,flag)=>flag===2||flag===3||!id||(id>=140&&id<=149);
+function readStory(pack){
+  questKeys=pack.quests;
+  scenes=pack.scenes;
+  for(let i=0;i<records.length;i++){
+    const row=records[i];
+    positions.set(row[0],i);
+    if(row[0].startsWith('Speaker_')&&row[0].endsWith('_Name'))nameRows.set(Number(row[0].split('_')[1]),row);
+  }
+  for(let n=0;n<scenes.length;n++){
+    const lines=scenes[n][3];
+    for(let j=0;j<lines.length;j++){
+      const index=positions.get(lines[j][0]);
+      if(index===undefined)continue;
+      const ref=n*65536+j;
+      const old=storyRefs.get(index);
+      if(old===undefined)storyRefs.set(index,ref);
+      else if(Array.isArray(old))old.push(ref);
+      else storyRefs.set(index,[old,ref]);
+    }
+  }
+  storyReady=true;
+}
+async function loadStory(){
+  const r=await fetch('scenes.bin?v=story1');
+  if(!r.ok)throw Error('Story '+r.status);
+  const body=new Blob([await r.arrayBuffer()]).stream().pipeThrough(new DecompressionStream('gzip'));
+  const data=await new Response(body).json();
+  if(!Array.isArray(data.scenes)||!data.quests)throw Error('Invalid scene index');
+  return data;
+}
+const chapter=(keys,lang=1)=>[...new Set(keys.map(k=>label(k,lang)).filter(visible))].join(' · ');
+function sourceType(key){
+  const [stem,num]=key.split('_');
+  const category={ItemInfo:'아이템',Achievement:'업적',SkillDescription:'스킬 설명',Skill:'스킬',
+    Quest:'임무',QuestHandBook:'임무 기록',QuestChapter:'임무 장',InfoDisplay:'자료',RoleInfo:'캐릭터',
+    Speaker:'화자 정보',FavorWord:'호감도 음성',LevelPlay:'필드 콘텐츠',Guide:'가이드',GuideTutorialPage:'튜토리얼'}[stem];
+  if(!category||!num||typeof category!=='string')return '';
+  const titleKey=stem==='Quest'?questKeys[num]:stem+'_'+num+'_'+(['InfoDisplay','FavorWord'].includes(stem)?'Title':'Name');
+  const title=label(titleKey);
+  return category+(key!==titleKey&&visible(title)?' · '+title:'');
+}
+const sceneNo=ref=>Math.floor(ref/65536);
+const lineNo=ref=>ref%65536;
+function describe(ref){
+  const [id,keys,,lines]=scenes[sceneNo(ref)];
+  const [,who,flag]=lines[lineNo(ref)];
+  return {ref,id,title:chapter(keys),who,name:roleLabel(who),flag};
+}
+let selectedRefs=new Map();
+function context(i){
+  const ref=selectedRefs.get(i)??storyRefs.get(i);
+  if(ref===undefined)return {source:sourceType(records[i][0])};
+  const refs=Array.isArray(ref)?ref:[ref];
+  return {links:refs.map(describe)};
+}
+function sendScene(ref,serial){
+  const scene=scenes[sceneNo(ref)];
+  if(!scene||!scene[3][lineNo(ref)])return;
+  const [id,keys,tip,lines]=scene;
+  const langs=[1,2,3,4];
+  postMessage({serial,scene:{ref,id,titles:langs.map(l=>chapter(keys,l)),tips:langs.map(l=>label(tip,l)),
+    lines:lines.map(([key,who,flag,jump,episode,alternate])=>{
+      const row=records[positions.get(key)];
+      return {key,who,flag,jump,episode,alternate,names:langs.map(l=>roleLabel(who,l)),cells:row?.slice(1).map(displayCell)};
+    })}});
+}
+function storyFilter(q,scope,exact){
+  const matchesTerm=matcher(q,exact);
+  let speakers=new Set();
+  const exactNames=new Set();
+  const chapters=new Set();
+  if(scope==='speaker'||scope==='mention'){
+    for(const [id,row] of nameRows){
+      if(uncertain(id,0))continue;
+      if(row.some((v,i)=>{
+        if(!i||!visible(textOf(v)))return false;
+        const name=textOf(v).replace(/^\{message\}\s*/,'');
+        if(!q)return true;
+        if(name==='{PlayerName}'&&['방랑자','rover','漂泊者'].includes(q.toLowerCase())){exactNames.add(id);return true}
+        if((exact?name:name.replace(/\s*[(（][^()（）]*[)）]$/,'')).trim().toLowerCase()===q.toLowerCase())exactNames.add(id);
+        return matchesTerm(name)||(!exact&&matchesTerm(name.replace(/\s*\([^)]*\)$/,'')));
+      }))speakers.add(id);
+    }
+  }
+  if(exactNames.size)speakers=exactNames;
+  if(scope==='quest'){
+    scenes.forEach(([id,keys],n)=>{
+      if(keys.some(k=>[1,2,3,4].some(l=>matchesTerm(label(k,l))))||(q&&matchesTerm(id)))chapters.add(n);
+    });
+  }
+  const test=ref=>{
+    const n=sceneNo(ref),[,who,flag]=scenes[n][3][lineNo(ref)];
+    if(scope==='quest')return chapters.has(n);
+    if(scope==='dialogue')return true;
+    if(who<=0||uncertain(who,flag)||!visible(roleLabel(who)))return false;
+    if(scope==='mention')return !speakers.has(who)&&!/[?？]/.test(roleLabel(who))&&roleLabel(who)!=='내레이션';
+    return speakers.has(who);
+  };
+  return index=>{
+    const refs=storyRefs.get(index);
+    if(refs===undefined)return false;
+    if(!Array.isArray(refs))return test(refs);
+    const found=refs.filter(test);
+    if(found.length)selectedRefs.set(index,found);
+    return found.length>0;
+  };
+}
+async function load(chunks,version){
   if(loading)return;
   loading=true;
   try{
+    const story=loadStory().catch(()=>null);
     const parts=new Array(chunks.length);
     let next=0,done=0;
     async function fetchPart(){
@@ -121,8 +239,10 @@ async function load(chunks){
     }
     await Promise.all(Array.from({length:4},fetchPart));
     records=records.concat(...parts);
+    const pack=await story;
+    if(pack&&(!version||pack.version===version))readStory(pack);
     ready=true;
-    postMessage({ready:true,terms:glossary()});
+    postMessage({ready:true,terms:glossary(),storyReady});
     if(pending)search(pending);
   }catch(error){postMessage({error:String(error)})}
 }
@@ -131,7 +251,7 @@ function send(page){
   page=Number.isInteger(page)?Math.max(1,Math.min(page,total)):1;
   const offset=(page-1)*size;
   const rows=matches.slice(offset,offset+size).map(i=>({
-    row:records[i].map(displayCell),ids:extraIds.get(i)||[]
+    row:records[i].map(displayCell),ids:extraIds.get(i)||[],...context(i)
   }));
   postMessage({serial:current,page,total,count:matchCount,groups:matches.length,rows});
 }
@@ -163,8 +283,10 @@ function matcher(q,exact=false){
     return (fold?value.toLowerCase():value)===term;
   }
 }
-function search({q,latest=false,within='',keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,page}){
+function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,page}){
   current=serial;
+  selectedRefs=new Map();
+  const allowed=scope==='all'?null:storyFilter(q,scope,exact);
   matches=[];
   extraIds=new Map();
   matchCount=0;
@@ -177,20 +299,24 @@ function search({q,latest=false,within='',keyOnly=false,exact=false,lengthMode='
       const row=records[i];
       if(latest&&!latestIndices.has(i))continue;
       if(saved&&!saved.has(row[0]))continue;
-      let found=!q;
+      if(allowed&&!allowed(i))continue;
+      let found=!q||(!keyOnly&&(scope==='speaker'||scope==='quest'));
       for(let j=first;!found&&j<=last;j++){
         const cell=row[j];
         if(cell&&matchesCell(cell))found=true;
       }
       if(!found||lengthMode!=='all'&&!matchesLength(row[1],lengthMode))continue;
       if(refine&&!refine(row[1])&&!refine(row[2])&&!refine(row[3])&&!refine(row[4]))continue;
-      addMatch(i,buckets);
+      // Each spoken line keeps its own source, even when all four texts coincide.
+      if(storyRefs.has(i)){matches.push(i);matchCount++}
+      else addMatch(i,buckets);
     }
   }
   send(page);
 }
 onmessage=({data})=>{
-  if(data.chunks){latestIndices=new Set(data.latestIndices);load(data.chunks)}
+  if(data.chunks){latestIndices=new Set(data.latestIndices);load(data.chunks,data.version)}
+  else if(data.sceneRef!==undefined){if(data.serial===current)sendScene(data.sceneRef,data.serial)}
   else if(data.nextPage){if(data.serial===current)send(data.nextPage)}
   else if(ready)search(data);
   else pending=data;
