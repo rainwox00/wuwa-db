@@ -2,6 +2,7 @@ const $=id=>document.getElementById(id);
 // GitHub Pages may still serve the previous header while its assets refresh.
 document.querySelectorAll('header nav>button:not(#saved):not(#theme),dialog#about').forEach(n=>n.remove());
 const paths={
+  check:'M4 12l5 5L20 6',
   up:'M5 11l7-7 7 7M12 4v16',
   bookmark:'M6 4a1.5 1.5 0 0 1 1.5-1.5h9A1.5 1.5 0 0 1 18 4v17l-6-4-6 4Z',
   sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5M17 12a5 5 0 1 0-10 0 5 5 0 1 0 10 0',
@@ -17,17 +18,27 @@ function el(tag,cls='',text=''){const n=document.createElement(tag);n.className=
 function button(k,label,fn){
   const b=el('button');b.title=label;b.ariaLabel=label;b.innerHTML=icon(k);b.onclick=fn;return b
 }
+function copyButton(kind,label,getText){
+  const b=button(kind,label,()=>copy(getText(),b));
+  b.className='copy-button';
+  b.insertAdjacentHTML('beforeend',icon('check'));
+  return b;
+}
 function read(k,d){try{return JSON.parse(localStorage.getItem('wavelex.'+k))??d}catch{return d}}
 function save(k,val){try{localStorage.setItem('wavelex.'+k,JSON.stringify(val))}catch{toast('이 브라우저에 설정을 저장할 수 없습니다.')}}
 let timer;
 function toast(s){$('toast').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('toast').textContent='',1800)}
-async function copy(s){
+async function copy(s,b){
   try{await navigator.clipboard.writeText(s)}
   catch{
     const t=el('textarea');t.value=s;t.style.position='fixed';t.style.top='0';document.body.append(t);t.select();
     const ok=document.execCommand('copy');t.remove();
     if(!ok)return toast('복사 권한을 확인해 주세요.')
   }
+  if(!b.isConnected)return;
+  b.classList.add('copied');
+  clearTimeout(b.copyTimer);
+  b.copyTimer=setTimeout(()=>b.classList.remove('copied'),1200);
   toast('클립보드에 복사했습니다.')
 }
 const names=['ID','한국어','중국어','영어','일본어'],codes=['id','ko','zh','en','ja'];
@@ -326,12 +337,13 @@ function idActions(id){
   const actions=el('div','actions');
   const pin=button('bookmark','북마크',()=>{
     if(books.has(id))books.delete(id);else books.add(id);
+    pin.classList.toggle('just-saved',books.has(id));
     pressed(pin,books.has(id));save('books',[...books]);
     toast(books.has(id)?'북마크에 저장했습니다.':'북마크에서 삭제했습니다.');
     if(saved)run(last?.page||1)
   });
   pin.className='pin';pressed(pin,books.has(id));
-  actions.append(pin,button('copy','ID 복사',()=>copy(id)));
+  actions.append(pin,copyButton('copy','ID 복사',()=>id));
   return actions;
 }
 function duplicates(id,ids){
@@ -371,13 +383,13 @@ function card({row,ids}){
     }
     const tag=el('span','lang '+codes[i],codes[i].toUpperCase());tag.setAttribute('aria-label',names[i]);
     r.append(tag,v);
-    if(s)r.append(button('copy',names[i]+' 원문 복사',()=>copy(s)));
+    if(s)r.append(copyButton('copy',names[i]+' 원문 복사',()=>s));
     rows.append(r);text.push(names[i]+'  '+(s||'DB 미수록'))
   }
-  const copyAll=()=>copy(text.map((part,i)=>
+  const copyAll=()=>text.map((part,i)=>
     i===text.length-1?part:part.replace(/(?:\r?\n|\r)+$/,'')
-  ).join('\n\n'));
-  actions.append(button('all','4개 언어 전체 복사',copyAll));
+  ).join('\n\n');
+  actions.append(copyButton('all','4개 언어 전체 복사',copyAll));
   head.append(key,actions);
   if(ids.length)head.append(duplicates(id,ids));
   article.append(head,rows);return article
@@ -457,7 +469,12 @@ $('jump').onsubmit=e=>{
   toggleJump(false);
   goToPage(page);
 };
+function searching(on){
+  document.querySelector('header').classList.toggle('searching',on);
+  $('cards').setAttribute('aria-busy',String(on));
+}
 function render(result){
+  searching(false);
   last=result;
   const {count,groups,rows,page,total}=result;
   $('status').textContent=(saved?'북마크 ':latest?'최신 결과 ':'검색 결과 ')+fmt(count)+'건';
@@ -492,6 +509,7 @@ function render(result){
 
 function notice(){
   if(!query||last)return;
+  searching(!failed);
   const status=$('status');
   if(failed){
     const retry=el('button','','다시 시도');
@@ -517,7 +535,7 @@ function run(page=1,restore=null,q=input.value.trim()){
   $('status').replaceChildren();
   $('cards').replaceChildren();
   $('pages').hidden=true;
-  if(!q&&!saved&&!latest){query=restoreView=null;return}
+  if(!q&&!saved&&!latest){searching(false);query=restoreView=null;return}
   query={q,within,latest,keyOnly:keyOnly.checked,exact:wordOnly.checked,lengthMode,bookmarks:saved?[...books]:null,serial,page};
   if(saved&&!books.size){render({count:0,rows:[],page:1});return}
   notice();
