@@ -110,19 +110,42 @@ function glossary(){
 // Each index entry refers to one occurrence, not a translation string.
 let scenes=[], storyRefs=new Map(), questKeys={}, nameRows=new Map(), storyReady=false;
 const positions=new Map();
+let captions={}, sequences={}, aliases={}, roleKeys={};
+let audioOnly=new Set(),mainOnly=new Set(),films=new Set();
+const nonSpeech={[-1]:'선택지',[-2]:'내레이션',[-3]:'장면 요약',[-4]:'화면 문구',[-5]:'영상 자막'};
+// Actor slots are local to a scene. Never substitute an NPC name globally.
+const person=line=>line[6]||aliases[line[0]]||line[1];
+function media(id,line){
+  if(line[1]===-3||line[1]===-4)return {};
+  let caps=captions[line[0]];
+  if(caps?.length>1&&sequences[id])caps=caps.filter(c=>c[0]===sequences[id]);
+  const cut=sequences[id]||caps?.[0]?.[0];
+  return {cut,caps};
+}
 const textOf=c=>c?.text??c??'';
 const visible=s=>s&&!/^\*+$/.test(s);
 const label=(key,lang=1)=>textOf(records[positions.get(key)]?.[lang]);
-const roleLabel=(id,lang=1)=>id===-1?'선택지':id===-2?'내레이션':
+const roleLabel=(id,lang=1)=>nonSpeech[id]||
   textOf(nameRows.get(id)?.[lang]);
 const uncertain=(id,flag)=>flag===2||flag===3||!id||(id>=140&&id<=149);
 function readStory(pack){
   questKeys=pack.quests;
   scenes=pack.scenes;
+  captions=pack.caps||{};
+  sequences=pack.cuts||{};
+  aliases=pack.meta||{};
+  roleKeys=pack.roles||{};
+  audioOnly=new Set(pack.audioOnly);
+  mainOnly=new Set(pack.mainOnly);
+  films=new Set([...Object.values(sequences),...Object.values(captions).flat().map(c=>c[0])].map(s=>s.toLowerCase()));
   for(let i=0;i<records.length;i++){
     const row=records[i];
     positions.set(row[0],i);
     if(row[0].startsWith('Speaker_')&&row[0].endsWith('_Name'))nameRows.set(Number(row[0].split('_')[1]),row);
+  }
+  for(const [key,tid] of Object.entries(roleKeys)){
+    const row=records[positions.get(tid)];
+    if(row)nameRows.set(Number(key),row);
   }
   for(let n=0;n<scenes.length;n++){
     const lines=scenes[n][3];
@@ -139,7 +162,7 @@ function readStory(pack){
   storyReady=true;
 }
 async function loadStory(){
-  const r=await fetch('scenes.bin?v=story1');
+  const r=await fetch('scenes.bin?v=scene2');
   if(!r.ok)throw Error('Story '+r.status);
   const body=new Blob([await r.arrayBuffer()]).stream().pipeThrough(new DecompressionStream('gzip'));
   const data=await new Response(body).json();
@@ -147,7 +170,10 @@ async function loadStory(){
   return data;
 }
 const chapter=(keys,lang=1)=>[...new Set(keys.map(k=>label(k,lang)).filter(visible))].join(' · ');
+const filmQuery=(q,scope)=>scope==='cut'&&q&&films.has(q.toLowerCase())?q.toLowerCase():'';
 function sourceType(key){
+  if(audioOnly.has(key))return '음성 설정 있음 · 장면과 화자 미확인';
+  if(mainOnly.has(key))return '메인 스토리 키 · 장면과 화자 미확인';
   const [stem,num]=key.split('_');
   const category={ItemInfo:'아이템',Achievement:'업적',SkillDescription:'스킬 설명',Skill:'스킬',
     Quest:'임무',QuestHandBook:'임무 기록',QuestChapter:'임무 장',InfoDisplay:'자료',RoleInfo:'캐릭터',
@@ -161,8 +187,9 @@ const sceneNo=ref=>Math.floor(ref/65536);
 const lineNo=ref=>ref%65536;
 function describe(ref){
   const [id,keys,,lines]=scenes[sceneNo(ref)];
-  const [,who,flag]=lines[lineNo(ref)];
-  return {ref,id,title:chapter(keys),who,name:roleLabel(who),flag};
+  const line=lines[lineNo(ref)],who=person(line);
+  return {ref,id,title:chapter(keys),who,name:roleLabel(who),flag:line[2],
+    inferred:!!aliases[line[0]],cut:media(id,line).cut};
 }
 let selectedRefs=new Map();
 function context(i){
@@ -177,13 +204,16 @@ function sendScene(ref,serial){
   const [id,keys,tip,lines]=scene;
   const langs=[1,2,3,4];
   postMessage({serial,scene:{ref,id,titles:langs.map(l=>chapter(keys,l)),tips:langs.map(l=>label(tip,l)),
-    lines:lines.map(([key,who,flag,jump,episode,alternate])=>{
+    lines:lines.map(line=>{
+      const [key,original,flag,jump,episode,alternate]=line,who=person(line);
       const row=records[positions.get(key)];
-      return {key,who,flag,jump,episode,alternate,names:langs.map(l=>roleLabel(who,l)),cells:row?.slice(1).map(displayCell)};
+      return {key,who,flag,jump,episode,alternate,original,rawName:roleLabel(original),
+        inferred:!!aliases[key],roleKey:roleKeys[who],...media(id,line),
+        names:langs.map(l=>roleLabel(who,l)),cells:row?.slice(1).map(displayCell)};
     })}});
 }
 function storyFilter(q,scope,exact){
-  const matchesTerm=matcher(q,exact);
+  const matchesTerm=matcher(q,exact),film=filmQuery(q,scope);
   let speakers=new Set();
   const exactNames=new Set();
   const chapters=new Set();
@@ -196,7 +226,9 @@ function storyFilter(q,scope,exact){
         if(!q)return true;
         if(name==='{PlayerName}'&&['방랑자','rover','漂泊者'].includes(q.toLowerCase())){exactNames.add(id);return true}
         if((exact?name:name.replace(/\s*[(（][^()（）]*[)）]$/,'')).trim().toLowerCase()===q.toLowerCase())exactNames.add(id);
-        return matchesTerm(name)||(!exact&&matchesTerm(name.replace(/\s*\([^)]*\)$/,'')));
+        const plain=name.replace(/^「(.+)」$/,'$1');
+        if(plain.toLowerCase()===q.toLowerCase())exactNames.add(id);
+        return matchesTerm(plain)||matchesTerm(name)||(!exact&&matchesTerm(name.replace(/\s*\([^)]*\)$/,'')));
       }))speakers.add(id);
     }
   }
@@ -207,9 +239,15 @@ function storyFilter(q,scope,exact){
     });
   }
   const test=ref=>{
-    const n=sceneNo(ref),[,who,flag]=scenes[n][3][lineNo(ref)];
+    const n=sceneNo(ref),line=scenes[n][3][lineNo(ref)],who=person(line),flag=line[2];
     if(scope==='quest')return chapters.has(n);
-    if(scope==='dialogue')return true;
+    if(scope==='dialogue')return who!==-3&&who!==-4;
+    if(scope==='cut'){
+      const m=media(scenes[n][0],line);
+      if(!m.cut)return false;
+      if(!film)return true;
+      return m.cut.toLowerCase()===film||m.caps?.some(c=>c[0].toLowerCase()===film);
+    }
     if(who<=0||uncertain(who,flag)||!visible(roleLabel(who)))return false;
     if(scope==='mention')return !speakers.has(who)&&!/[?？]/.test(roleLabel(who))&&roleLabel(who)!=='내레이션';
     return speakers.has(who);
@@ -293,14 +331,15 @@ function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,
   const buckets=new Map(),saved=bookmarks&&new Set(bookmarks);
   const matchesCell=matcher(q,exact),refine=within&&matcher(within);
   // The second term always narrows the matching IDs by translation text.
-  const first=keyOnly?0:1,last=keyOnly?0:4;
-  if(q||saved||latest){
+  const first=keyOnly?0:1,last=keyOnly?0:4,film=filmQuery(q,scope);
+  if(q||saved||latest||scope==='cut'){
     for(let i=0;i<records.length;i++){
       const row=records[i];
       if(latest&&!latestIndices.has(i))continue;
       if(saved&&!saved.has(row[0]))continue;
       if(allowed&&!allowed(i))continue;
-      let found=!q||(!keyOnly&&(scope==='speaker'||scope==='quest'));
+      if(allowed&&!row.some((v,j)=>j>0&&visible(textOf(v).trim())))continue;
+      let found=!q||!!film||(!keyOnly&&(scope==='speaker'||scope==='quest'));
       for(let j=first;!found&&j<=last;j++){
         const cell=row[j];
         if(cell&&matchesCell(cell))found=true;

@@ -119,8 +119,8 @@ $('theme').onclick=()=>{
 };
 const scene=$('scene');
 const scopes=$('scopes');
-const prompts={all:'텍스트 검색',dialogue:'대사 검색',speaker:'화자 이름',mention:'언급된 이름',quest:'임무명 검색'};
-const hints={all:'',dialogue:'장면에 연결된 대사와 선택지만 찾습니다.',speaker:'이름으로 직접 한 대사를 찾습니다. 결과 내 검색으로 대사를 좁힐 수 있어요.',
+const prompts={all:'텍스트 검색',dialogue:'대사 검색',cut:'컷신 대사 또는 영상 ID',speaker:'화자 이름',mention:'언급된 이름',quest:'임무명 검색'};
+const hints={all:'',cut:'영상 자막 또는 Level A 연출에 연결된 대사입니다. 검색어를 비우면 전체를 볼 수 있어요.',dialogue:'장면에 연결된 대사와 선택지만 찾습니다.',speaker:'이름으로 직접 한 대사를 찾습니다. 결과 내 검색으로 대사를 좁힐 수 있어요.',
   mention:'다른 화자가 본문에서 이름을 언급한 대사를 찾습니다. 동명이인이나 부분 일치가 포함될 수 있어요.',
   quest:'임무명이나 장면 ID로 해당 장면의 대사와 선택지를 찾습니다.'};
 let scope='all',noScenes=false;
@@ -138,17 +138,22 @@ scopes.onclick=e=>{
   showRefine(false);
   updatePrompt();
   run();
-  if(!input.value)input.focus();
+  if(!input.value&&scope!=='cut')input.focus();
 };
 function sourceName(who,name,flag){
-  if(who===-1)return '선택지';
-  if(who===-2)return '내레이션';
+  if(who<0)return name||'화자 표기 없음';
+
   if(flag===3)return '화자 불일치';
   if(flag===2)return '화자 확인 보류';
   if(who>=140&&who<=149)return '배역 미확정';
   if(!name||/^\*+$/.test(name))return who?'화자 미상':'화자 표기 없음';
   return name.replace(/^\{message\}\s*/,'').replaceAll('{PlayerName}','방랑자');
 }
+function sceneName(line,lang=1){
+  const name=line.names?.[lang-1]||line.names?.[0]||line.name;
+  return line.inferred?name.replace(/^「(.+)」$/,'$1')+' (추정)':sourceName(line.who,name,line.flag);
+}
+const variant=flag=>[6,10,13,14].includes(flag);
 function addContext(head,links,source){
   if(!links?.length){
     if(source)head.append(el('div','source-label',source));
@@ -159,9 +164,9 @@ function addContext(head,links,source){
     const b=el('button','source-link');
     b.type='button';
     b.setAttribute('aria-haspopup','dialog');
-    const name=sourceName(c.who,c.name,c.flag)+(c.flag===6?' · 표기 차이':'');
+    const name=sceneName(c)+(variant(c.flag)?' · 표기 차이':'');
     const info=el('span','source-text');
-    info.append(el('strong','',name),el('span','',c.title||'장면 '+c.id.split('_').slice(-2).join('–')));
+    info.append(el('strong','',name),el('span','',[c.cut?'컷신 '+c.cut:'',c.title].filter(Boolean).join(' · ')||'장면 '+c.id.split('_').slice(-2).join('–')));
     b.title=c.id;
     b.append(info,el('span','scene-open','장면 보기'));
     b.onclick=()=>worker.postMessage({sceneRef:c.ref,serial});
@@ -192,17 +197,36 @@ function showScene(data){
   $('sceneLang').replaceChildren(...controls);
   function describeLine(){
     const l=data.lines[selected];
-    const state={1:'앙코모에 표기 일치',2:'설치본과 대조 보류',3:'화자 표기 불일치 · 확인 보류',
-      4:'앙코모에와 띄어쓰기 차이',5:'앙코모에와 익명 표기 차이',6:'한글 표기 차이 · 영·일·중 화자명 일치'}[l.flag]||'앙코모에 대조 미확인';
-    info.replaceChildren(el('div','',data.id),el('div','',l.key+(l.who>0?' · 화자 ID '+l.who:'')));
-    if(l.flag===2||l.flag===3||(l.who>=140&&l.who<=149))info.append(el('div','','DB 표기 · '+(l.names[0]||'이름 없음')));
-    if(l.alternate)info.append(el('div','','한국어 DB · '+l.names[0]+' / 앙코모에 · '+l.alternate));
-    if(l.episode){
-      const a=el('a','',state+' ↗');
-      a.href='https://encore.moe/story/'+l.episode+'?lang=ko';
-      a.rel='noopener noreferrer';a.target='_blank';info.append(a);
-    }else if(l.who>0)info.append(el('div','',state));
-    info.append(el('div','','선택지는 분기별로 함께 표시됩니다. 실제 진행 순서는 선택에 따라 달라질 수 있습니다.'));
+    const state={1:'앙코모에 화자 표기 일치',2:'설치본과 대조 보류',3:'화자 표기 불일치 · 확인 보류',
+      4:'앙코모에와 띄어쓰기 차이',5:'앙코모에와 익명 표기 차이',6:'한글 표기 차이 · 영·일·중 화자명 일치',
+      7:'앙코모에 본문 일치',8:'배역과 NPC 연결 · 앙코모에 화자명 일치',9:'장면의 NPC 배치 정보로 확인 · 외부 대조 미확인',
+      10:'한·영 표기 차이 · 일·중 화자명 일치',12:'배역 미확정 · 앙코모에 참고',
+      13:'앙코모에와 기호 표기 차이',14:'NPC 한국어 표기 차이 · 영·일·중 화자명 일치'}[l.flag]||'앙코모에 화자 대조 미확인';
+    const original=l.original??l.who;
+    const actor=original>0&&original<10000000?' · 화자 ID '+original:'';
+    info.replaceChildren(el('div','',data.id),el('div','',l.key+actor));
+    if(l.inferred){
+      info.append(el('div','','DB 화자명 · '+l.rawName+' (750233)'));
+      info.append(el('div','','릴리의 이야기와 자기소개에 근거해 메타로 추정합니다. 원본 화자 ID는 사냥터 NPC와 같습니다.'));
+    }else if(l.flag===2||l.flag===3||(original>=140&&original<=149)){
+      info.append(el('div','','DB 표기 · '+(l.rawName||'이름 없음')+(l.roleKey?' → '+l.names[0]:'')));
+    }
+    if(l.alternate)info.append(el('div','','한국어 DB · '+(l.names[0]||'이름 없음')+' / 앙코모에 · '+l.alternate));
+    function reference(text,id){
+      const p=el('div','');
+      if(id){
+        const a=el('a','',text+' ↗');
+        a.href='https://encore.moe/'+(id<0?'bubble/':'story/')+Math.abs(id)+'?lang=ko';
+        a.rel='noopener noreferrer';a.target='_blank';p.append(a);
+      }else p.textContent=text;
+      info.append(p);
+    }
+    if(l.caps)for(const [film,no,ep] of l.caps){
+      reference('영상 '+film+' · 자막 '+no+(ep?' · 앙코모에 자막 일치 (화자 정보 없음)':''),ep);
+    }
+    if(l.episode||l.who>0)reference((l.inferred?'원본 기준 · ':'')+state,l.episode);
+    if(data.lines.some(row=>row.who===-1))info.append(el('div','','분기별 선택지를 함께 표시합니다. 실제 순서는 선택에 따라 달라질 수 있습니다.'));
+    info.scrollTop=0;
     $('sceneCount').textContent=(selected+1)+' / '+data.lines.length;
     $('backToLine').disabled=selected===origin;
   }
@@ -218,13 +242,14 @@ function showScene(data){
   }
   function paint(lang){
     controls.forEach((b,j)=>pressed(b,languageOrder[j]===lang));
-    $('sceneTitle').textContent=data.titles[lang-1]||data.titles[0]||'장면 전체 보기';
-    $('sceneTip').textContent=data.tips[lang-1]||data.tips[0]||data.id;
+    const film=data.lines.find(l=>l.cut)?.cut;
+    $('sceneTitle').textContent=data.titles[lang-1]||data.titles[0]||(film?'컷신':'장면 전체 보기');
+    $('sceneTip').textContent=[film?'컷신 '+film:'',data.tips[lang-1]||data.tips[0]].filter(Boolean).join(' · ')||data.id;
     const fragment=document.createDocumentFragment();
     for(const [j,l] of data.lines.entries()){
       const line=el('div','scene-line'+(l.who===-1?' choice':''));
       const head=el('div','speaker-row');
-      const speaker=sourceName(l.who,l.names[lang-1]||l.names[0],l.flag);
+      const speaker=sceneName(l,lang);
       const searchable=l.who>0&&l.names[0]&&!/[?？]/.test(speaker)&&!/^\*+$/.test(l.names[0])&&
         l.flag!==2&&l.flag!==3&&(l.who<140||l.who>149);
       const name=el(searchable?'button':'strong','speaker-name',speaker);
@@ -236,14 +261,14 @@ function showScene(data){
           setScope('speaker');setLength('all');setLatest(false);
           keyOnly.checked=wordOnly.checked=false;
           showRefine(false);
-          input.value=sourceName(l.who,l.names[0],l.flag);
+          input.value=l.inferred?'메타':sourceName(l.who,l.names[0],l.flag);
           updatePrompt();
           run();window.scrollTo(0,0);
         };
       }
       head.append(name);
-      if(l.flag===6&&lang===1){
-        const diff=el('button','branch','표기 차이');
+      if((variant(l.flag)||l.flag===12||l.inferred)&&lang===1){
+        const diff=el('button','branch',l.inferred?'근거':l.flag===12?'참고':'표기 차이');
         diff.onclick=()=>{jump(j);if(info.hidden)$('sceneInfo').click()};
         head.append(diff);
       }
@@ -705,7 +730,7 @@ function run(page=1,restore=null,q=input.value.trim()){
   $('status').replaceChildren();
   $('cards').replaceChildren();
   $('pages').hidden=true;
-  if(!q&&!saved&&!latest){searching(false);query=restoreView=null;return}
+  if(!q&&!saved&&!latest&&scope!=='cut'){searching(false);query=restoreView=null;return}
   query={q,scope,within,latest,keyOnly:keyOnly.checked,exact:wordOnly.checked,lengthMode,bookmarks:saved?[...books]:null,serial,page};
   if(saved&&!books.size){render({count:0,rows:[],page:1});return}
   notice();
@@ -730,7 +755,7 @@ function reset(){
 reset();
 window.addEventListener('pageshow',e=>{if(e.persisted)reset()});
 
-const worker=new Worker('worker.js?v=story1');
+const worker=new Worker('worker.js?v=scene2');
 worker.onerror=()=>{failed=true;notice()};
 worker.onmessage=({data})=>{
   if(data.error){failed=true;notice();return}
