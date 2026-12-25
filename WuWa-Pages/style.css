@@ -303,3 +303,33 @@ html:has(#scene[open]){overflow:hidden}
   #sourceInfo{padding:4px 12px 10px}
 }
 @media(max-height:480px){.scene-head{padding:4px 12px}#sceneTip{display:none}#sceneLang,.scene-foot{padding-block:1px}}
+
+/* Official story videos */
+#library{border:1px solid var(--divider);background:var(--paper);margin:12px 0;border-radius:8px}
+#library summary{padding:11px 14px;cursor:pointer;font-weight:600;font-size:.96rem}
+#library summary::marker{color:var(--focus)}
+#movieCount{margin-left:6px;font-size:.85rem;font-weight:400;color:var(--muted)}
+.movie-note{font-size:.8rem;color:var(--muted);margin:0;padding:0 14px 12px;line-height:1.5;word-break:keep-all}
+.movie-filters,#movieTypes,.movie-row{display:flex;align-items:center;gap:6px}
+.movie-filters{flex-wrap:wrap;gap:8px 16px;padding:0 14px 10px}
+#movieVersion{color:var(--ink);background:var(--base);border:1px solid var(--edge);border-radius:6px;padding:5px 8px;min-height:36px;font:inherit}
+#movieTypes{gap:2px;flex-wrap:wrap}
+#movieTypes button,.movie-lines{font-size:.89rem;padding:5px 10px}
+#movieTypes [aria-pressed=true],.movie-lines{background:var(--id);color:var(--focus);font-weight:600}
+#movieList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 20px;max-height:54vh;overflow:auto;padding:0 14px 12px}
+#movieList h3,#movieList h4,#movieList p{margin:0;grid-column:1/-1}
+#movieList h3{font-size:1rem;color:var(--focus);padding-top:4px}
+#movieList h4,#movieList p{color:var(--muted);font-size:.86rem;padding:4px 0}
+#movieList .movie-group:only-child{grid-column:1/-1}
+.movie-row{border-top:1px solid var(--line);padding:4px 0;min-height:40px;font-size:.94rem}
+.movie-link{overflow-wrap:anywhere;word-break:keep-all;color:var(--ink);flex:1;line-height:1.45;padding:7px 0}
+.movie-link:hover,#sceneTip .movie-link{color:var(--focus);text-decoration:underline;text-underline-offset:3px}
+.movie-time{font-size:.82rem;color:var(--muted);font-variant-numeric:tabular-nums;margin:0 3px}
+.movie-lines{flex:none}
+#search{scroll-margin-top:10px}
+@media(max-width:740px){
+  #movieList{grid-template-columns:minmax(0,1fr);gap:8px;padding:0 10px 8px}
+  #library summary,.movie-filters{padding-left:10px;padding-right:10px}
+  #movieTypes button,.movie-lines{padding:6px 7px;min-height:38px}
+  .movie-row{gap:3px}
+}

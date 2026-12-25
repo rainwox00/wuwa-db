@@ -14,10 +14,11 @@
     } catch {}
   </script>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="style.css?v=scene2">
+  <link rel="stylesheet" href="style.css?v=films1">
   <link rel="stylesheet" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400..700&amp;family=Noto+Sans+SC:wght@400..700&amp;display=swap" media="print" onload="this.media='all'">
-  <script defer src="app.js?v=scene2"></script>
+  <script defer src="videos.js?v=films1"></script>
+  <script defer src="app.js?v=films1"></script>
 </head>
 <body>
   <main>
@@ -54,6 +55,19 @@
       <button value="quest" aria-pressed="false">임무</button>
     </div>
     <div id="scopeHint" hidden></div>
+    <details id="library" hidden>
+      <summary>버전별 공식 영상 <span id="movieCount"></span></summary>
+      <div class="movie-filters">
+        <select id="movieVersion" aria-label="영상 버전"></select>
+        <div id="movieTypes" role="group" aria-label="영상 종류">
+          <button value="all" aria-pressed="true">전체</button>
+          <button value="cut" aria-pressed="false">스토리 컷신</button>
+          <button value="ani" aria-pressed="false">스토리 애니메이션</button>
+        </div>
+      </div>
+      <div id="movieList"></div>
+      <p class="movie-note">제목을 누르면 공식 영상이 열립니다. ‘관련 대사’는 영상과 연관된 스토리 장면입니다.</p>
+    </details>
     <div id="resultBar">
       <div id="status" role="status"></div>
       <button id="refineOpen" aria-controls="refine" aria-expanded="false" data-icon="search" hidden>결과 내 검색</button>

@@ -355,6 +355,10 @@ function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,
 }
 onmessage=({data})=>{
   if(data.chunks){latestIndices=new Set(data.latestIndices);load(data.chunks,data.version)}
+  else if(data.storyKey){
+    const ref=storyRefs.get(positions.get(data.storyKey));
+    if(data.serial===current&&Number.isInteger(ref))sendScene(ref,data.serial);
+  }
   else if(data.sceneRef!==undefined){if(data.serial===current)sendScene(data.sceneRef,data.serial)}
   else if(data.nextPage){if(data.serial===current)send(data.nextPage)}
   else if(ready)search(data);

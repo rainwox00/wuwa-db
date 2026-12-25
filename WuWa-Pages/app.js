@@ -120,12 +120,91 @@ $('theme').onclick=()=>{
 const scene=$('scene');
 const scopes=$('scopes');
 const prompts={all:'텍스트 검색',dialogue:'대사 검색',cut:'컷신 대사 또는 영상 ID',speaker:'화자 이름',mention:'언급된 이름',quest:'임무명 검색'};
-const hints={all:'',cut:'영상 자막 또는 Level A 연출에 연결된 대사입니다. 검색어를 비우면 전체를 볼 수 있어요.',dialogue:'장면에 연결된 대사와 선택지만 찾습니다.',speaker:'이름으로 직접 한 대사를 찾습니다. 결과 내 검색으로 대사를 좁힐 수 있어요.',
+const hints={all:'',cut:'제목을 누르면 명조 공식 유튜브가 열립니다. 확인된 장면은 대사 버튼으로 찾아볼 수 있어요.',dialogue:'장면에 연결된 대사와 선택지만 찾습니다.',speaker:'이름으로 직접 한 대사를 찾습니다. 결과 내 검색으로 대사를 좁힐 수 있어요.',
   mention:'다른 화자가 본문에서 이름을 언급한 대사를 찾습니다. 동명이인이나 부분 일치가 포함될 수 있어요.',
   quest:'임무명이나 장면 ID로 해당 장면의 대사와 선택지를 찾습니다.'};
 let scope='all',noScenes=false;
+const catalog=window.storyVideos||[];
+const library=$('library'),movieVersion=$('movieVersion'),movieTypes=$('movieTypes');
+const videoByFilm=new Map();
+const releases=[...new Set(catalog.map(v=>v.version))].reverse();
+let movieType='all';
+for(const entry of catalog)for(const code of entry.films)videoByFilm.set(code,entry);
+function movieLink(movie,label){
+  const a=el('a','movie-link',label+' ↗');
+  a.href='https://www.youtube.com/watch?v='+movie.id;
+  a.target='_blank';a.rel='noopener noreferrer';
+  a.setAttribute('aria-label',movie.title+' 공식 영상 (새 탭)');
+  return a;
+}
+function listMovies(){
+  const selected=movieVersion.value;
+  const items=catalog.filter(v=>(!selected||v.version===selected)&&(movieType==='all'||movieType===v.type));
+  $('movieCount').textContent=(selected?selected+' · ':'')+items.length+'편';
+  const list=$('movieList');
+  list.scrollTop=0;
+  list.replaceChildren();
+  for(const version of releases){
+    const group=items.filter(v=>v.version===version);
+    if(!group.length)continue;
+    if(!selected)list.append(el('h3','',version+' 버전'));
+    for(const type of ['cut','ani']){
+      const movies=group.filter(v=>v.type===type);
+      if(!movies.length)continue;
+      const block=el('section','movie-group');
+      block.append(el('h4','',type==='cut'?'스토리 컷신':'스토리 애니메이션'));
+      for(const movie of movies){
+        const row=el('div','movie-row');
+        row.append(movieLink(movie,movie.title),el('span','movie-time',movie.duration));
+        for(const [i,code] of movie.films.entries()){
+          const b=el('button','movie-lines',movie.films.length===1?'대사':'대사 '+(i+1));
+          b.title=code;
+          b.setAttribute('aria-label',movie.title+' '+code+' 대사 보기');
+          b.onclick=()=>{
+            setLength('all');
+            setLatest(false);
+            input.value=code;
+            keyOnly.checked=wordOnly.checked=false;
+            showRefine(false);updatePrompt();
+            library.open=false;
+            run();
+            $('search').scrollIntoView({block:'start'});
+          };
+          row.append(b);
+        }
+        if(movie.related){
+          const b=el('button','movie-lines related','관련 대사');
+          b.disabled=!ready;
+          b.title='공식 영상과 관련된 스토리 장면';
+          b.setAttribute('aria-label',movie.title+' 관련 스토리 대사 보기');
+          b.onclick=()=>worker.postMessage({storyKey:movie.related,serial});
+          row.append(b);
+        }
+        block.append(row);
+      }
+      list.append(block);
+    }
+  }
+  if(!items.length)list.append(el('p','','이 버전에 등록된 해당 유형의 영상이 없습니다.'));
+}
+function initMovies(){
+  for(const v of releases)movieVersion.add(new Option(v+' 버전',v));
+  movieVersion.add(new Option('전체 버전',''));
+  movieVersion.onchange=listMovies;
+  movieTypes.onclick=e=>{
+    const btn=e.target.closest('button');
+    if(!btn)return;
+    movieType=btn.value;
+    for(const b of movieTypes.children)pressed(b,b===btn);
+    listMovies();
+  };
+  listMovies();
+}
+initMovies();
 function setScope(value){
   scope=noScenes?'all':value;
+  library.hidden=scope!=='cut'||!catalog.length||saved;
+  if(!library.hidden)library.open=!input.value.trim();
   for(const b of scopes.children)pressed(b,b.value===scope);
   $('scopeHint').hidden=!noScenes&&!hints[scope];
   $('scopeHint').textContent=noScenes?'장면 데이터를 불러오지 못해 본문 검색만 가능합니다. 새로고침해 주세요.':hints[scope];
@@ -245,6 +324,8 @@ function showScene(data){
     const film=data.lines.find(l=>l.cut)?.cut;
     $('sceneTitle').textContent=data.titles[lang-1]||data.titles[0]||(film?'컷신':'장면 전체 보기');
     $('sceneTip').textContent=[film?'컷신 '+film:'',data.tips[lang-1]||data.tips[0]].filter(Boolean).join(' · ')||data.id;
+    const movie=videoByFilm.get(film);
+    if(movie)$('sceneTip').append(' · ',movieLink(movie,movie.version+' '+movie.title));
     const fragment=document.createDocumentFragment();
     for(const [j,l] of data.lines.entries()){
       const line=el('div','scene-line'+(l.who===-1?' choice':''));
@@ -395,7 +476,11 @@ document.addEventListener('keydown',e=>{
   if(e.key==='/'&&document.activeElement!==input){e.preventDefault();input.focus();input.select()}
   if(e.key==='Escape'&&document.activeElement===input)$('clear').click();
 });
-$('search').onsubmit=e=>{e.preventDefault();run()};
+$('search').onsubmit=e=>{
+  e.preventDefault();
+  if(!library.hidden)library.open=!input.value.trim();
+  run();
+};
 input.oninput=()=>{$('clear').hidden=!input.value;if(!input.value.trim()){showRefine(false);run()}};
 $('clear').onclick=()=>{input.value='';showRefine(false);run();input.focus()};
 
@@ -730,6 +815,7 @@ function run(page=1,restore=null,q=input.value.trim()){
   $('status').replaceChildren();
   $('cards').replaceChildren();
   $('pages').hidden=true;
+  if(!library.hidden&&!q&&!restore)library.open=true;
   if(!q&&!saved&&!latest&&scope!=='cut'){searching(false);query=restoreView=null;return}
   query={q,scope,within,latest,keyOnly:keyOnly.checked,exact:wordOnly.checked,lengthMode,bookmarks:saved?[...books]:null,serial,page};
   if(saved&&!books.size){render({count:0,rows:[],page:1});return}
@@ -755,13 +841,14 @@ function reset(){
 reset();
 window.addEventListener('pageshow',e=>{if(e.persisted)reset()});
 
-const worker=new Worker('worker.js?v=scene2');
+const worker=new Worker('worker.js?v=films1');
 worker.onerror=()=>{failed=true;notice()};
 worker.onmessage=({data})=>{
   if(data.error){failed=true;notice();return}
   if(data.progress){progress=data.progress;notice();return}
   if(data.ready){
     glossary=data.terms;ready=true;
+    for(const b of library.querySelectorAll('.related'))b.disabled=!data.storyReady;
     if(!data.storyReady){
       noScenes=true;scopes.hidden=true;setScope('all');updatePrompt();
       if(query&&query.scope!=='all')run();
@@ -775,3 +862,5 @@ fetch('data/index.json?v=latest1',{cache:'no-cache'}).then(r=>r.json()).then(m=>
   if(!Array.isArray(m.latest))throw Error('Missing latest index');
   worker.postMessage({chunks:m.chunks,latestIndices:m.latest,version:m.version});
 }).catch(()=>{failed=true;notice()});
+
+if(new URLSearchParams(location.search).get('view')==='cut')scopes.querySelector('[value="cut"]').click();
