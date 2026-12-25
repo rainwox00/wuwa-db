@@ -28,11 +28,12 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Identify new IDs and newly available translations
+      - name: Build latest filter and translation change history
         shell: python
         run: |
-          import gzip, json, subprocess
+          import gzip, hashlib, json, subprocess
           from pathlib import Path
+
           root = Path('WuWa-Pages/data')
           index = root / 'index.json'
           data = json.loads(index.read_bytes())
@@ -40,32 +41,57 @@ jobs:
           def git(*args):
               return subprocess.check_output(['git', *args])
 
-          def entries(meta, rev=None):
+          def encode(obj):
+              return json.dumps(obj, ensure_ascii=False, separators=(',', ':')).encode()
+
+          def read_rows(meta, rev):
+              rows = {}
               for name in meta['chunks']:
                   path = root / name
-                  raw = git('show', f'{rev}:{path.as_posix()}') if rev else path.read_bytes()
-                  for row in json.loads(gzip.decompress(raw)):
-                      # One bit per language with actual text, excluding masked placeholders.
-                      available = sum(1 << j for j, cell in enumerate(row[1:])
-                                      if cell and cell.strip('*').strip())
-                      yield row[0], available
+                  content = git('show', f'{rev}:{path.as_posix()}') if rev else path.read_bytes()
+                  for row in json.loads(gzip.decompress(content)):
+                      assert len(row) == 5 and row[0] not in rows
+                      rows[row[0]] = row[1:]
+              assert len(rows) == meta['total']
+              return rows
 
-          # Ignore UI commits and metadata-only changes.
-          for rev in git('log', '--format=%H', '--', index.as_posix()).decode().splitlines():
-              old = json.loads(git('show', f'{rev}:{index.as_posix()}'))
-              if old['chunks'] != data['chunks']:
-                  previous = dict(entries(old, rev))
-                  assert len(previous) == old['total']
-                  break
-          else:
-              previous = {}
+          def mask(cells):
+              return sum(1 << j for j, cell in enumerate(cells) if cell and cell.strip('*').strip())
 
-          current = list(entries(data))
-          assert len(current) == len(dict(current)) == data['total']
-          data['latest'] = [i for i, (key, mask) in enumerate(current)
-                            if key not in previous or mask & ~previous[key]]
-          print('New or unlocked IDs:', len(data['latest']))
-          index.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')), encoding='utf8')
+          # Newest first. UI edits and updates to metadata alone are not new datasets.
+          snapshots = [(data, None)]
+          for rev in git('log', '--first-parent', '--format=%H', '--', index.as_posix()).decode().splitlines():
+              meta = json.loads(git('show', f'{rev}:{index.as_posix()}'))
+              if meta['chunks'] != snapshots[-1][0]['chunks']:
+                  snapshots.append((meta, rev))
+
+          history = []
+          newer = None
+          for meta, rev in snapshots:
+              version = meta.get('version') or ('3.8' if (rev or '').startswith('3d062e3') else (rev or 'HEAD')[:7])
+              label = '4.0 사전 다운로드' if version == '4.0.0' else version
+              rows = read_rows(meta, rev)
+              if newer is not None:
+                  if len(history) == 1:
+                      data['latest'] = [i for i, (key, cells) in enumerate(newer.items())
+                                        if key not in rows or mask(cells) & ~mask(rows[key])]
+                  # Reverse patch. A one-field entry means the ID did not exist before.
+                  patch = [[key] for key in newer if key not in rows]
+                  patch.extend([key, *cells] for key, cells in rows.items() if cells != newer.get(key))
+                  payload = gzip.compress(encode(patch), compresslevel=6, mtime=0)
+                  name = 'changes-' + hashlib.sha256(payload).hexdigest()[:16] + '.bin'
+                  (root / name).write_bytes(payload)
+                  history[-1]['back'] = name
+                  print(label, 'changes:', len(patch), 'bytes:', len(payload))
+                  del patch
+              history.append({'label': label, 'total': len(rows)})
+              newer = rows
+
+          if len(history) == 1:
+              data['latest'] = list(range(data['total']))
+          data['history'] = history
+          print('Latest:', len(data['latest']))
+          index.write_bytes(encode(data))
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
