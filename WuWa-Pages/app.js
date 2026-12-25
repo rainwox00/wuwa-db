@@ -298,9 +298,11 @@ function sourceName(who,name,flag){
   if(!name||/^\*+$/.test(name))return who?'화자 미상':'화자 표기 없음';
   return name.replace(/^\{message\}\s*/,'').replaceAll('{PlayerName}','방랑자');
 }
+const isMetaLine=line=>line.inferred&&line.who===701291;
 function sceneName(line,lang=1){
   const name=line.names?.[lang-1]||line.names?.[0]||line.name;
-  return line.inferred?name.replace(/^「(.+)」$/,'$1')+' (추정)':sourceName(line.who,name,line.flag);
+  if(!line.inferred)return sourceName(line.who,name,line.flag);
+  return name.replace(/^「(.+)」$/,'$1')+(isMetaLine(line)?'':' (추정)');
 }
 const variant=flag=>[6,10,13,14].includes(flag);
 function addContext(head,links,source){
@@ -355,8 +357,8 @@ function showScene(data){
     const actor=original>0&&original<10000000?' · 화자 ID '+original:'';
     info.replaceChildren(el('div','',data.id),el('div','',l.key+actor));
     if(l.inferred){
-      info.append(el('div','','DB 화자명 · '+l.rawName+' (750233)'));
-      info.append(el('div','','릴리의 이야기와 자기소개에 근거해 메타로 추정합니다. 원본 화자 ID는 사냥터 NPC와 같습니다.'));
+      info.append(el('div','','원본 DB 화자명 · '+l.rawName));
+      if(isMetaLine(l))info.append(el('div','','이 장면의 표시 이름 · 메타'));
     }else if(l.flag===2||l.flag===3||(original>=140&&original<=149)){
       info.append(el('div','','DB 표기 · '+(l.rawName||'이름 없음')+(l.roleKey?' → '+l.names[0]:'')));
     }
@@ -412,13 +414,13 @@ function showScene(data){
           setScope('speaker');setLength('all');setLatest(false);
           keyOnly.checked=wordOnly.checked=false;
           showRefine(false);
-          input.value=l.inferred?'메타':sourceName(l.who,l.names[0],l.flag);
+          input.value=isMetaLine(l)?'메타':sourceName(l.who,l.names[0],l.flag);
           updatePrompt();
           run();window.scrollTo(0,0);
         };
       }
       head.append(name);
-      if((variant(l.flag)||l.flag===12||l.inferred)&&lang===1){
+      if(!isMetaLine(l)&&(variant(l.flag)||l.flag===12||l.inferred)&&lang===1){
         const diff=el('button','branch',l.inferred?'근거':l.flag===12?'참고':'표기 차이');
         diff.onclick=()=>{jump(j);if(info.hidden)$('sceneInfo').click()};
         head.append(diff);
