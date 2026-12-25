@@ -57,6 +57,7 @@ function setLatest(value){
   pressed($('latest'),latest);
 }
 $('latest').onclick=()=>{
+  switchChanges(false);
   setLatest(!latest);
   run();
 };
@@ -324,7 +325,7 @@ function addContext(head,links,source){
     b.setAttribute('aria-haspopup','dialog');
     const name=sceneName(c)+(variant(c.flag)?' · 표기 차이':'');
     const info=el('span','source-text');
-    info.append(el('strong','',name),el('span','',[c.cut?'컷신 '+c.cut:'',c.title].filter(Boolean).join(' · ')||'장면 '+c.id.split('_').slice(-2).join('–')));
+    info.append(el('strong','',name),el('span','',[c.viaVideo?'영상 수록 · '+videoByFilm.get(c.cut)?.title:c.cut?'컷신 '+c.cut:'',c.title].filter(Boolean).join(' · ')||'장면 '+c.id.split('_').slice(-2).join('–')));
     b.title=c.id;
     b.append(info,el('span','scene-open','장면 보기'));
     b.onclick=()=>worker.postMessage({sceneRef:c.ref,serial});
@@ -379,6 +380,7 @@ function showScene(data){
       }else p.textContent=text;
       info.append(p);
     }
+    if(l.viaVideo)reference('공식 영상에 포함된 별도 스토리 대사');
     if(l.untimed)reference('게임 장면에 포함된 대사 · 별도 영상 자막 미수록');
     if(l.caps)for(const [film,no,ep] of l.caps){
       reference('영상 '+film+' · 자막 '+no+(ep?' · 앙코모에 자막 일치 (화자 정보 없음)':''),ep);
@@ -469,9 +471,68 @@ function showScene(data){
 $('sceneClose').onclick=()=>scene.close();
 scene.onclick=e=>{if(e.target===scene)scene.close()};
 scene.onclose=()=>{$('sceneList').replaceChildren();$('sceneLang').replaceChildren();$('sourceInfo').replaceChildren();$('sceneInfo').onclick=$('backToLine').onclick=null};
+let comparing=false,changeKind='all',priorScope='all';
+const changeLabels={all:'전체',added:'신규',edited:'수정',opened:'공개',removed:'삭제'};
+const fromVersion=$('changeFrom'),toVersion=$('changeTo'),changeLang=$('changeLang');
+function initHistory(history){
+  if(!history||history.length<2)return;
+  history.forEach(({label},i)=>{
+    const short=label==='4.0 사전 다운로드'?'4.0 사전':label;
+    if(i)fromVersion.add(new Option(short,i));
+    if(i<history.length-1)toVersion.add(new Option(short,i));
+  });
+  for(const [kind,title] of Object.entries(changeLabels)){
+    const b=el('button','',title);
+    b.value=kind;
+    b.append(el('span'));
+    if(kind==='opened')b.title='별표 또는 빈 번역이 처음 공개된 기존 ID';
+    b.onclick=()=>{changeKind=kind;run()};
+    $('changeTypes').append(b);
+  }
+  $('changeOpen').hidden=false;
+}
+function paintCounts(totals){
+  for(const b of $('changeTypes').children){
+    pressed(b,b.value===changeKind);
+    b.lastChild.textContent=totals?fmt(totals[b.value]):'';
+  }
+}
+for(const field of [fromVersion,toVersion,changeLang]){
+  field.onchange=()=>{
+    if(+fromVersion.value<=+toVersion.value){
+      if(field===toVersion)fromVersion.value=String(+toVersion.value+1);
+      else toVersion.value=String(+fromVersion.value-1);
+    }
+    changeKind='all';
+    run();
+  };
+}
+function switchChanges(on){
+  if(comparing===on)return;
+  if(on){
+    priorScope=scope;
+    if(scope==='cut'&&catalog.some(v=>v.films.join(' + ')===input.value))input.value='';
+    changeKind='all';
+    changeLang.value='0';
+    setLatest(false);
+  }
+  comparing=on;
+  pressed($('changeOpen'),on);
+  $('changePanel').hidden=!on;
+  scopes.hidden=noScenes||on;
+  setScope(on||keyOnly.checked?'all':priorScope);
+  showRefine(false);
+  updatePrompt();
+}
+$('changeOpen').onclick=()=>{
+  if(saved)$('saved').click();
+  switchChanges(!comparing);
+  run();
+};
+
 function updatePrompt(){
   const prefix=saved?'북마크에서 ':'';
-  input.placeholder=prefix+(keyOnly.checked?'ID 검색':wordOnly.checked&&scope==='all'?'단어 검색':prompts[scope]);
+  input.placeholder=prefix+(keyOnly.checked?'ID 검색':wordOnly.checked&&scope==='all'?'단어 검색':comparing?'변경 전후 검색':prompts[scope]);
   input.setAttribute('aria-label',input.placeholder);
 }
 function showLengths(open){
@@ -518,6 +579,7 @@ keyOnly.onchange=wordOnly.onchange=({target})=>{
   run();
 };
 $('saved').onclick=()=>{
+  switchChanges(false);
   saved=!saved;pressed($('saved'),saved);
   if(saved){
     previous={scope,q:query?.q??input.value,draft:input.value,page:last?.page||1,y:scrollY>90?scrollY:readingY,
@@ -729,6 +791,103 @@ function duplicates(id,ids){
   box.append(toggle,list);
   return box;
 }
+const segmenter=typeof Intl.Segmenter==='function'?new Intl.Segmenter('ko',{granularity:'grapheme'}):null;
+function changedRuns(before,after){
+  const split=s=>segmenter?Array.from(segmenter.segment(s),p=>p.segment):Array.from(s);
+  const a=split(before),b=split(after);
+  let start=0,x=a.length,y=b.length;
+  while(start<x&&start<y&&a[start]===b[start])start++;
+  while(x>start&&y>start&&a[x-1]===b[y-1]){x--;y--}
+  const n=x-start,m=y-start;
+  const shared=[];
+  // Bound memory on long passages. Unchanged ends still remain unmarked.
+  if(n&&m&&n*m<=180000){
+    const width=m+1,dp=new Uint16Array((n+1)*width);
+    for(let i=n-1;i>=0;i--)for(let j=m-1;j>=0;j--){
+      const k=i*width+j;
+      dp[k]=a[start+i]===b[start+j]?dp[k+width+1]+1:Math.max(dp[k+1],dp[k+width]);
+    }
+    for(let i=0,j=0;i<n&&j<m;){
+      const k=i*width+j;
+      if(a[start+i]===b[start+j]){shared.push([start+i++,start+j++])}
+      else if(dp[k+width]>=dp[k+1])i++;
+      else j++;
+    }
+  }
+  return [a,b].map((arr,side)=>{
+    const runs=[];
+    const add=(s,changed)=>{if(s)runs.push({s,changed})};
+    add(arr.slice(0,start).join(''),false);
+    let cursor=start;
+    for(let i=0;i<shared.length;i++){
+      const j=shared[i][side];
+      add(arr.slice(cursor,j).join(''),true);
+      cursor=j+1;
+      while(i+1<shared.length&&shared[i+1][side]===cursor){cursor++;i++}
+      add(arr.slice(j,cursor).join(''),false);
+    }
+    const end=side?y:x;
+    add(arr.slice(cursor,end).join(''),true);
+    add(arr.slice(end).join(''),false);
+    return runs;
+  });
+}
+function changeCard({id,before,after,kind}){
+  const article=el('article','comparison'),head=el('div','cardhead'),actions=el('div','actions');
+  const rows=el('div','rows'),all=[];
+  if(after)actions.append(idActions(id).firstChild);
+  actions.append(copyButton('copy','ID 복사',()=>id));
+  const label=el('span','change-kind '+kind,changeLabels[kind]);
+  head.append(makeKey(id),actions,label);
+  const raw=c=>c?.raw??c??'',visible=c=>c?.text??c??'';
+  const masked=s=>/^\*+$/.test(s.trim());
+  for(const i of languageOrder){
+    if(query.changes.lang&&query.changes.lang!==i)continue;
+    const old=before?.[i],now=after?.[i],a=raw(old),b=raw(now);
+    if(before&&after&&a===b)continue;
+    const row=el('div','row'),body=el('div','change-text');
+    const tag=el('span','lang',codes[i].toUpperCase());
+    tag.setAttribute('aria-label',names[i]);
+    const sourceOnly=a!==b&&visible(old)===visible(now);
+    const values=sourceOnly?[a,b]:[visible(old),visible(now)];
+    if(sourceOnly)body.append(el('small','source-only','서식 변경 · 원문'));
+    const both=before&&after,compare=both&&a&&b&&!masked(a)&&!masked(b);
+    const runs=compare?changedRuns(...values):null;
+    const parts=[];
+    for(const side of [0,1]){
+      if(!(side?after:before))continue;
+      const text=side?b:a,title=side?'이후':'이전';
+      const line=el('div','revision '+(side?'after':'before'));
+      if(both)line.append(el('span','side',title));
+      const cell=el('div','content');cell.lang=i===2?'zh-Hans':codes[i];
+      if(!text||masked(text)){
+        cell.textContent=text?'원문 별표 처리':'DB 미수록';
+        cell.classList.add('missing');
+      }else{
+        const hits=matchesIn(values[side]);
+        let pos=0;
+        for(const {s,changed} of runs?.[side]||[{s:values[side],changed:!!both}]){
+          const node=changed?el(side?'ins':'del'):cell;
+          const local=hits.filter(([x,y])=>x<pos+s.length&&y>pos)
+            .map(([x,y])=>[Math.max(0,x-pos),Math.min(s.length,y-pos)]);
+          renderText(node,s,[],local);
+          if(changed)cell.append(node);
+          pos+=s.length;
+        }
+      }
+      line.append(cell);
+      if(text)line.append(copyButton('copy',names[i]+' '+title+' 원문 복사',()=>text));
+      body.append(line);
+      parts.push((both?title+'  ':'')+(text||'DB 미수록'));
+    }
+    all.push(names[i]+'  '+parts.join('\n'));
+    row.append(tag,body);rows.append(row);
+  }
+  actions.append(copyButton('all','표시된 변경점 전체 복사',()=>all.join('\n\n')));
+  article.append(head,rows);
+  return article;
+}
+
 function card({row,ids,links,source}){
   const id=row[0],article=el('article'),head=el('div','cardhead'),key=makeKey(id),actions=idActions(id);
   const rows=el('div','rows'),text=[];
@@ -837,10 +996,11 @@ function render(result){
   searching(false);
   last=result;
   const {count,groups,rows,page,total}=result;
-  $('status').textContent=(saved?'북마크 ':latest?'최신 결과 ':'검색 결과 ')+fmt(count)+'건';
+  $('status').textContent=(comparing?'변경점 ':saved?'북마크 ':latest?'최신 결과 ':'검색 결과 ')+fmt(count)+'건';
   if(groups<count)$('status').append(el('span','group-count','중복 제외 '+fmt(groups)+'건'));
   $('refineOpen').hidden=!count&&refine.hidden;
-  $('cards').replaceChildren(...rows.map(card));
+  if(comparing)paintCounts(result.totals);
+  $('cards').replaceChildren(...rows.map(comparing?changeCard:card));
   if(narrow.matches)fitKeys();
   $('pages').hidden=!count||total<=1;
   $('numbers').replaceChildren();
@@ -854,7 +1014,7 @@ function render(result){
     $('status').textContent=saved&&!books.size?'저장한 북마크가 없습니다.':
       query.within?'결과 내 검색과 일치하는 항목이 없습니다.':
       lengthMode!=='all'?'글자 수 조건에 맞는 결과가 없습니다.':
-      query.exact?'정확히 일치하는 항목이 없습니다.':'검색 결과가 없습니다.';
+      query.exact?'정확히 일치하는 항목이 없습니다.':comparing?'조건에 맞는 변경점이 없습니다.':'검색 결과가 없습니다.';
     return;
   }
   if(total<=1)return;
@@ -896,13 +1056,18 @@ function run(page=1,restore=null,q=input.value.trim()){
   $('cards').replaceChildren();
   $('pages').hidden=true;
   if(!library.hidden&&!q&&!restore)library.open=true;
-  if(!q&&!saved&&!latest&&scope!=='cut'){searching(false);query=restoreView=null;return}
+  if(!comparing&&!q&&!saved&&!latest&&scope!=='cut'){searching(false);query=restoreView=null;return}
   query={q,scope,within,latest,keyOnly:keyOnly.checked,exact:wordOnly.checked,lengthMode,bookmarks:saved?[...books]:null,serial,page};
+  if(comparing){
+    paintCounts();
+    query.changes={from:+fromVersion.value,to:+toVersion.value,kind:changeKind,lang:+changeLang.value};
+  }
   if(saved&&!books.size){render({count:0,rows:[],page:1});return}
   notice();
   worker.postMessage(query);
 }
 function reset(){
+  switchChanges(false);
   if(watch.open)watch.close();
   if(dialog.open)dialog.close();
   if(scene.open)scene.close();
@@ -922,10 +1087,18 @@ function reset(){
 reset();
 window.addEventListener('pageshow',e=>{if(e.persisted)reset()});
 
-const worker=new Worker('worker.js?v=lines2');
+const worker=new Worker('worker.js?v=diff1');
 worker.onerror=()=>{failed=true;notice()};
 worker.onmessage=({data})=>{
   if(data.error){failed=true;notice();return}
+  if(data.changeError){
+    if(data.serial!==serial)return;
+    searching(false);
+    const retry=el('button','','다시 시도');
+    retry.onclick=()=>run();
+    $('status').replaceChildren('변경점을 불러오지 못했습니다. ',retry);
+    return;
+  }
   if(data.movieId){
     if(watch.open&&watchMovie.id===data.movieId)showMovieLines(data.lines);
     return;
@@ -946,8 +1119,10 @@ worker.onmessage=({data})=>{
 };
 fetch('data/index.json?v=latest1',{cache:'no-cache'}).then(r=>r.json()).then(m=>{
   if(!Array.isArray(m.latest))throw Error('Missing latest index');
-  worker.postMessage({chunks:m.chunks,latestIndices:m.latest,version:m.version,
-    movieGroups:catalog.filter(v=>v.films.length>1).map(v=>v.films)});
+  initHistory(m.history);
+  worker.postMessage({history:m.history,chunks:m.chunks,latestIndices:m.latest,version:m.version,
+    movieGroups:catalog.filter(v=>v.films.length>1||v.tail).map(v=>v.films),
+    movieTails:catalog.filter(v=>v.tail).map(v=>[v.films.at(-1),v.tail])});
 }).catch(()=>{failed=true;notice()});
 
 if(new URLSearchParams(location.search).get('view')==='cut')scopes.querySelector('[value="cut"]').click();

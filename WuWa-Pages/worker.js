@@ -79,7 +79,7 @@ async function loadPart(name){
       const part=await new Response(raw).json();
       if(!Array.isArray(part))throw Error('Invalid search data');
       for(const row of part){
-        for(let j=1;j<=4;j++)row[j]=formatted(row[j]);
+        for(let j=1;j<row.length;j++)row[j]=formatted(row[j]);
       }
       return part;
     }catch(error){
@@ -115,7 +115,11 @@ let audioOnly=new Set(),mainOnly=new Set();
 const nonSpeech={[-1]:'선택지',[-2]:'내레이션',[-3]:'장면 요약',[-4]:'화면 문구',[-5]:'영상 자막'};
 // Actor slots are local to a scene. Never substitute an NPC name globally.
 const person=line=>line[6]||aliases[line[0]]||line[1];
+let movieTails=[];
+const linkedLines=new Map();
 function media(id,line){
+  const extra=linkedLines.get(line[0]);
+  if(extra)return {cut:extra,viaVideo:true};
   if(line[1]===-3||line[1]===-4)return {};
   let caps=captions[line[0]];
   // A flow state may contain ordinary dialogue and several separate cutscenes.
@@ -158,6 +162,20 @@ function indexFilms(){
       for(const ref of refs)cutByRef.set(ref,{refs});
     }
   });
+  // Some official edits include dialogue outside the cinematic asset.
+  // Attach only explicitly verified IDs, retaining their source scene and speaker.
+  for(const [code,keys] of movieTails){
+    const refs=filmRefs.get(code.toLowerCase());
+    if(!refs)continue;
+    for(const key of keys){
+      const ref=storyRefs.get(positions.get(key));
+      if(!Number.isInteger(ref))continue;
+      const [id,,,lines]=scenes[sceneNo(ref)],line=lines[lineNo(ref)];
+      if(media(id,line).cut||line[3]||!hasTranslation(records[positions.get(key)]))continue;
+      refs.push(ref);
+      linkedLines.set(key,code);
+    }
+  }
   for(const codes of movieGroups){
     const refs=codes.flatMap(code=>filmRefs.get(code.toLowerCase())||[]);
     filmRefs.set(codes.join(' + ').toLowerCase(),refs);
@@ -230,7 +248,7 @@ function describe(ref){
   const [id,keys,,lines]=scenes[sceneNo(ref)];
   const line=lines[lineNo(ref)],who=person(line);
   return {ref,id,title:chapter(keys),who,name:roleLabel(who),flag:line[2],
-    inferred:!!aliases[line[0]],cut:media(id,line).cut};
+    inferred:!!aliases[line[0]],cut:media(id,line).cut,viaVideo:linkedLines.has(line[0])};
 }
 let selectedRefs=new Map();
 function context(i){
@@ -384,8 +402,86 @@ function matcher(q,exact=false){
     return (fold?value.toLowerCase():value)===term;
   }
 }
-function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,page}){
+// Each reverse patch stores just the previous rows. Never modify the live records.
+let versions=[],comparison,changePage;
+const readable=s=>!!s&&!/^\*+$/.test(s.trim())&&!!s.trim();
+function changeKind(before,after){
+  if(!before)return 'added';
+  if(!after)return 'removed';
+  let opened=false,edited=false;
+  for(let j=1;j<=4;j++){
+    const a=raw(before[j]),b=raw(after[j]);
+    if(a===b)continue;
+    if(!readable(a)&&readable(b))opened=true;
+    else edited=true;
+  }
+  return edited?'edited':opened?'opened':null;
+}
+async function compareVersions(from,to,serial){
+  if(comparison?.from===from&&comparison.to===to)return comparison.rows;
+  if(!(from>to&&to>=0&&from<versions.length))throw Error('Invalid version range');
+  if(!positions.size)records.forEach((row,i)=>positions.set(row[0],i));
+  const state=new Map(),after=new Map();
+  const lookup=id=>state.has(id)?state.get(id):records[positions.get(id)];
+  for(let i=0;i<from;i++){
+    const patch=await loadPart(versions[i].back);
+    if(current!==serial)return;
+    for(const row of patch){
+      const id=row[0];
+      if(i>=to&&!after.has(id))after.set(id,lookup(id));
+      state.set(id,row.length===1?null:row);
+    }
+  }
+  const rows=[];
+  for(const [id,end] of after){
+    const start=state.get(id);
+    if(!start&&!end)continue;
+    const kind=changeKind(start,end);
+    if(kind)rows.push({id,before:start,after:end,kind});
+  }
+  comparison={from,to,rows};
+  return rows;
+}
+function sendChanges(page){
+  const {rows,totals}=changePage,total=Math.ceil(rows.length/size);
+  page=Math.max(1,Math.min(page||1,total));
+  postMessage({serial:current,total,page,count:rows.length,groups:rows.length,totals,
+    rows:rows.slice((page-1)*size,page*size)});
+}
+async function searchChanges({serial,page,q,exact,keyOnly,within,lengthMode,changes}){
+  try{
+    const {from,to,kind,lang}=changes;
+    const entries=await compareVersions(from,to,serial);
+    if(current!==serial||!entries)return;
+    const main=matcher(q,exact),second=within&&matcher(within);
+    const rows=[],totals={all:0,added:0,opened:0,edited:0,removed:0};
+    for(const entry of entries){
+      const {id,before,after}=entry;
+      if(lengthMode!=='all'&&!matchesLength((after||before)[1],lengthMode))continue;
+      if(keyOnly&&q&&!main(id))continue;
+      let found=keyOnly||!q,refined=!second,changed=false;
+      for(let j=lang||1;j<=(lang||4);j++){
+        const a=before?.[j],b=after?.[j];
+        if(raw(a)===raw(b))continue;
+        changed=true;
+        if(!found)found=main(a)||main(b);
+        if(!refined)refined=second(a)||second(b);
+      }
+      if(!changed||!found||!refined)continue;
+      totals.all++;totals[entry.kind]++;
+      if(kind==='all'||kind===entry.kind)rows.push(entry);
+    }
+    changePage={rows,totals};
+    sendChanges(page);
+  }catch{
+    if(current===serial)postMessage({serial,changeError:true});
+  }
+}
+function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,page,changes}){
   current=serial;
+  changePage=null;
+  if(changes)return searchChanges({serial,page,q,exact,keyOnly,within,lengthMode,changes});
+  comparison=null;
   cutView=scope==='cut';
   selectedRefs=new Map();
   const allowed=scope==='all'?null:storyFilter(q,scope,exact);
@@ -426,14 +522,14 @@ function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,
   send(page);
 }
 onmessage=({data})=>{
-  if(data.chunks){movieGroups=data.movieGroups||[];latestIndices=new Set(data.latestIndices);load(data.chunks,data.version)}
+  if(data.chunks){versions=data.history||[];movieTails=data.movieTails||[];movieGroups=data.movieGroups||[];latestIndices=new Set(data.latestIndices);load(data.chunks,data.version)}
   else if(data.movie&&storyReady)sendMovie(data.movie);
   else if(data.storyKey){
     const ref=storyRefs.get(positions.get(data.storyKey));
     if(data.serial===current&&Number.isInteger(ref))sendScene(ref,data.serial);
   }
   else if(data.sceneRef!==undefined){if(data.serial===current)sendScene(data.sceneRef,data.serial)}
-  else if(data.nextPage){if(data.serial===current)send(data.nextPage)}
+  else if(data.nextPage){if(data.serial===current)(changePage?sendChanges:send)(data.nextPage)}
   else if(ready)search(data);
   else pending=data;
 }

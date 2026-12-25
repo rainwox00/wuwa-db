@@ -14,17 +14,18 @@
     } catch {}
   </script>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="style.css?v=player1">
+  <link rel="stylesheet" href="style.css?v=diff1">
   <link rel="stylesheet" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400..700&amp;family=Noto+Sans+SC:wght@400..700&amp;display=swap" media="print" onload="this.media='all'">
-  <script defer src="videos.js?v=lines2"></script>
-  <script defer src="app.js?v=lines2"></script>
+  <script defer src="videos.js?v=diff1"></script>
+  <script defer src="app.js?v=diff1"></script>
 </head>
 <body>
   <main>
     <header>
       <h1><a href="./"><span class="frequency" aria-hidden="true"></span>인게임 번역 비교</a></h1>
       <nav aria-label="도구">
+        <span><button id="changeOpen" aria-controls="changePanel" aria-pressed="false" title="버전별 번역 변경점" hidden>변경점</button></span>
         <span><button id="latest" aria-pressed="false" title="최근 DB에 추가된 ID와 새로 공개된 번역만 보기">최신</button></span>
         <div id="lengthFilter">
           <button id="lengthButton" aria-expanded="false" aria-controls="lengthOptions" title="한국어 글자 수 필터">글자 수</button>
@@ -46,6 +47,16 @@
       <label class="key-mode" title="텍스트 ID에서만 검색합니다"><input id="keyOnly" type="checkbox" autocomplete="off">키</label>
       <button type="submit" aria-label="검색" data-icon="search"></button>
     </form>
+    <section id="changePanel" aria-label="변경점 비교" hidden>
+      <div class="versions">
+        <select id="changeFrom" aria-label="이전 버전"></select><span aria-hidden="true">→</span>
+        <select id="changeTo" aria-label="이후 버전"></select>
+        <select id="changeLang" aria-label="변경된 언어">
+          <option value="0">모든 언어</option><option value="1">한국어</option><option value="3">영어</option><option value="4">일본어</option><option value="2">중국어</option>
+        </select>
+      </div>
+      <div id="changeTypes" role="group" aria-label="변경 유형"></div>
+    </section>
     <div id="scopes" role="group" aria-label="검색 범위">
       <button value="all" aria-pressed="true">전체</button>
       <button value="dialogue" aria-pressed="false">대사</button>
