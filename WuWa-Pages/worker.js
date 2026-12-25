@@ -111,7 +111,7 @@ function glossary(){
 let scenes=[], storyRefs=new Map(), questKeys={}, nameRows=new Map(), storyReady=false;
 const positions=new Map();
 let captions={}, sequences={}, aliases={}, roleKeys={};
-let audioOnly=new Set(),mainOnly=new Set(),films=new Set();
+let audioOnly=new Set(),mainOnly=new Set();
 const nonSpeech={[-1]:'선택지',[-2]:'내레이션',[-3]:'장면 요약',[-4]:'화면 문구',[-5]:'영상 자막'};
 // Actor slots are local to a scene. Never substitute an NPC name globally.
 const person=line=>line[6]||aliases[line[0]]||line[1];
@@ -128,6 +128,33 @@ const label=(key,lang=1)=>textOf(records[positions.get(key)]?.[lang]);
 const roleLabel=(id,lang=1)=>nonSpeech[id]||
   textOf(nameRows.get(id)?.[lang]);
 const uncertain=(id,flag)=>flag===2||flag===3||!id||(id>=140&&id<=149);
+let movieGroups=[];
+const filmRefs=new Map(),groupByScene=new Map();
+function indexFilms(){
+  // Use the same ordered refs for the player, cutscene search and scene viewer.
+  scenes.forEach(([id,,,lines],n)=>{
+    lines.forEach((line,j)=>{
+      if(!sequences[id]&&!captions[line[0]])return;
+      const {cut,caps}=media(id,line);
+      if(!cut)return;
+      for(const code of new Set([cut,...(caps||[]).map(c=>c[0])])){
+        const film=code.toLowerCase();
+        if(!filmRefs.has(film))filmRefs.set(film,[]);
+        filmRefs.get(film).push(n*65536+j);
+      }
+    });
+  });
+  for(const codes of movieGroups){
+    const refs=codes.flatMap(code=>filmRefs.get(code.toLowerCase())||[]);
+    filmRefs.set(codes.join(' + ').toLowerCase(),refs);
+    // Keep branching or partial scenes intact so their local jumps remain valid.
+    const indices=[...new Set(refs.map(sceneNo))];
+    const full=indices.flatMap(n=>scenes[n][3].map((line,j)=>line[3]?-1:n*65536+j));
+    if(full.length===refs.length&&full.every((ref,j)=>ref===refs[j])){
+      for(const n of indices)groupByScene.set(n,{codes,refs});
+    }
+  }
+}
 function readStory(pack){
   questKeys=pack.quests;
   scenes=pack.scenes;
@@ -137,7 +164,7 @@ function readStory(pack){
   roleKeys=pack.roles||{};
   audioOnly=new Set(pack.audioOnly);
   mainOnly=new Set(pack.mainOnly);
-  films=new Set([...Object.values(sequences),...Object.values(captions).flat().map(c=>c[0])].map(s=>s.toLowerCase()));
+  indexFilms();
   for(let i=0;i<records.length;i++){
     const row=records[i];
     positions.set(row[0],i);
@@ -170,7 +197,7 @@ async function loadStory(){
   return data;
 }
 const chapter=(keys,lang=1)=>[...new Set(keys.map(k=>label(k,lang)).filter(visible))].join(' · ');
-const filmQuery=(q,scope)=>scope==='cut'&&q&&films.has(q.toLowerCase())?q.toLowerCase():'';
+const filmQuery=(q,scope)=>scope==='cut'&&q&&filmRefs.has(q.toLowerCase())?q.toLowerCase():'';
 function sourceType(key){
   if(audioOnly.has(key))return '음성 설정 있음 · 장면과 화자 미확인';
   if(mainOnly.has(key))return '메인 스토리 키 · 장면과 화자 미확인';
@@ -202,13 +229,16 @@ function sendScene(ref,serial){
   const scene=scenes[sceneNo(ref)];
   if(!scene||!scene[3][lineNo(ref)])return;
   const [id,keys,tip,lines]=scene;
+  const group=groupByScene.get(sceneNo(ref));
+  const refs=group?.refs||lines.map((_,j)=>sceneNo(ref)*65536+j);
   const langs=[1,2,3,4];
-  postMessage({serial,scene:{ref,id,titles:langs.map(l=>chapter(keys,l)),tips:langs.map(l=>label(tip,l)),
-    lines:lines.map(line=>{
+  postMessage({serial,scene:{ref,id,origin:refs.indexOf(ref),codes:group?.codes,titles:langs.map(l=>chapter(keys,l)),tips:langs.map(l=>label(tip,l)),
+    lines:refs.map(r=>{
+      const [sourceId,,,rows]=scenes[sceneNo(r)],line=rows[lineNo(r)];
       const [key,original,flag,jump,episode,alternate]=line,who=person(line);
       const row=records[positions.get(key)];
       return {key,who,flag,jump,episode,alternate,original,rawName:roleLabel(original),
-        inferred:!!aliases[key],roleKey:roleKeys[who],...media(id,line),
+        inferred:!!aliases[key],roleKey:roleKeys[who],sourceId,...media(sourceId,line),
         names:langs.map(l=>roleLabel(who,l)),cells:row?.slice(1).map(displayCell)};
     })}});
 }
@@ -229,18 +259,13 @@ function sendMovie(movie){
     if(Number.isInteger(ref))scenes[sceneNo(ref)][3].forEach(add);
   }
   for(const code of movie.films){
-    for(const [id,,,rows] of scenes){
-      for(const line of rows){
-        if(sequences[id]!==code&&!captions[line[0]])continue;
-        const m=media(id,line);
-        if(m.cut===code||m.caps?.some(c=>c[0]===code))add(line);
-      }
-    }
+    for(const ref of filmRefs.get(code.toLowerCase())||[])add(scenes[sceneNo(ref)][3][lineNo(ref)]);
   }
   postMessage({movieId:movie.id,lines});
 }
 function storyFilter(q,scope,exact){
   const matchesTerm=matcher(q,exact),film=filmQuery(q,scope);
+  const selected=film&&new Set(filmRefs.get(film));
   let speakers=new Set();
   const exactNames=new Set();
   const chapters=new Set();
@@ -270,10 +295,7 @@ function storyFilter(q,scope,exact){
     if(scope==='quest')return chapters.has(n);
     if(scope==='dialogue')return who!==-3&&who!==-4;
     if(scope==='cut'){
-      const m=media(scenes[n][0],line);
-      if(!m.cut)return false;
-      if(!film)return true;
-      return m.cut.toLowerCase()===film||m.caps?.some(c=>c[0].toLowerCase()===film);
+      return selected?selected.has(ref):!!media(scenes[n][0],line).cut;
     }
     if(who<=0||uncertain(who,flag)||!visible(roleLabel(who)))return false;
     if(scope==='mention')return !speakers.has(who)&&!/[?？]/.test(roleLabel(who))&&roleLabel(who)!=='내레이션';
@@ -378,10 +400,18 @@ function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,
       else addMatch(i,buckets);
     }
   }
+  if(film){
+    const order=new Map();
+    for(const ref of filmRefs.get(film)){
+      const key=scenes[sceneNo(ref)][3][lineNo(ref)][0];
+      if(!order.has(key))order.set(key,order.size);
+    }
+    matches.sort((a,b)=>order.get(records[a][0])-order.get(records[b][0]));
+  }
   send(page);
 }
 onmessage=({data})=>{
-  if(data.chunks){latestIndices=new Set(data.latestIndices);load(data.chunks,data.version)}
+  if(data.chunks){movieGroups=data.movieGroups||[];latestIndices=new Set(data.latestIndices);load(data.chunks,data.version)}
   else if(data.movie&&storyReady)sendMovie(data.movie);
   else if(data.storyKey){
     const ref=storyRefs.get(positions.get(data.storyKey));

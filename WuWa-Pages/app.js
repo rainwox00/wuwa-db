@@ -226,8 +226,9 @@ function listMovies(){
       for(const movie of movies){
         const row=el('div','movie-row');
         row.append(movieLink(movie,movie.title),el('span','movie-time',movie.duration));
-        for(const [i,code] of movie.films.entries()){
-          const b=el('button','movie-lines',movie.films.length===1?'대사':'대사 '+(i+1));
+        if(movie.films.length){
+          const code=movie.films.join(' + ');
+          const b=el('button','movie-lines','대사');
           b.title=code;
           b.setAttribute('aria-label',movie.title+' '+code+' 대사 보기');
           b.onclick=()=>{
@@ -338,7 +339,7 @@ function addContext(head,links,source){
   head.append(box);
 }
 function showScene(data){
-  const list=$('sceneList'),info=$('sourceInfo'),origin=data.ref%65536;
+  const list=$('sceneList'),info=$('sourceInfo'),origin=data.origin??data.ref%65536;
   let selected=origin;
   const controls=languageOrder.map(i=>{
     const b=el('button','',names[i]);
@@ -355,7 +356,7 @@ function showScene(data){
       13:'앙코모에와 기호 표기 차이',14:'NPC 한국어 표기 차이 · 영·일·중 화자명 일치'}[l.flag]||'앙코모에 화자 대조 미확인';
     const original=l.original??l.who;
     const actor=original>0&&original<10000000?' · 화자 ID '+original:'';
-    info.replaceChildren(el('div','',data.id),el('div','',l.key+actor));
+    info.replaceChildren(el('div','',l.sourceId||data.id),el('div','',l.key+actor));
     if(l.inferred){
       info.append(el('div','','원본 DB 화자명 · '+l.rawName));
       if(isMetaLine(l))info.append(el('div','','이 장면의 표시 이름 · 메타'));
@@ -393,9 +394,9 @@ function showScene(data){
   }
   function paint(lang){
     controls.forEach((b,j)=>pressed(b,languageOrder[j]===lang));
-    const film=data.lines.find(l=>l.cut)?.cut;
+    const film=data.lines[origin]?.cut||data.lines.find(l=>l.cut)?.cut;
     $('sceneTitle').textContent=data.titles[lang-1]||data.titles[0]||(film?'컷신':'장면 전체 보기');
-    $('sceneTip').textContent=[film?'컷신 '+film:'',data.tips[lang-1]||data.tips[0]].filter(Boolean).join(' · ')||data.id;
+    $('sceneTip').textContent=[film?'컷신 '+(data.codes?.join(' + ')||film):'',data.tips[lang-1]||data.tips[0]].filter(Boolean).join(' · ')||data.id;
     const movie=videoByFilm.get(film);
     if(movie)$('sceneTip').append(' · ',movieLink(movie,movie.version+' '+movie.title));
     const fragment=document.createDocumentFragment();
@@ -914,7 +915,7 @@ function reset(){
 reset();
 window.addEventListener('pageshow',e=>{if(e.persisted)reset()});
 
-const worker=new Worker('worker.js?v=player1');
+const worker=new Worker('worker.js?v=parts1');
 worker.onerror=()=>{failed=true;notice()};
 worker.onmessage=({data})=>{
   if(data.error){failed=true;notice();return}
@@ -938,7 +939,8 @@ worker.onmessage=({data})=>{
 };
 fetch('data/index.json?v=latest1',{cache:'no-cache'}).then(r=>r.json()).then(m=>{
   if(!Array.isArray(m.latest))throw Error('Missing latest index');
-  worker.postMessage({chunks:m.chunks,latestIndices:m.latest,version:m.version});
+  worker.postMessage({chunks:m.chunks,latestIndices:m.latest,version:m.version,
+    movieGroups:catalog.filter(v=>v.films.length>1).map(v=>v.films)});
 }).catch(()=>{failed=true;notice()});
 
 if(new URLSearchParams(location.search).get('view')==='cut')scopes.querySelector('[value="cut"]').click();
