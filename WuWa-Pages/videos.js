@@ -21,7 +21,7 @@ window.storyVideos=[
   {"version":"2.2","id":"EFGDQFGHnAY","title":"고요한 밤의 환상","type":"cut","duration":"2:18","films":["R0032"]},
   {"version":"2.3","id":"hcDI5qzlTOk","title":"잊을 수 없는 순간","type":"cut","duration":"4:04","films":[]},
   {"version":"2.3","id":"sE9KkAsR-6U","title":"다가오는 새벽","type":"ani","duration":"2:23","films":["C0014Zanni"]},
-  {"version":"2.3","id":"uq3-TmV0Fok","title":"야행의 불빛","type":"cut","duration":"4:06","films":[],"related":"Character_Zani_63_22"},
+  {"version":"2.3","id":"uq3-TmV0Fok","title":"야행의 불빛","type":"cut","duration":"4:06","films":["R0033","R0034"]},
   {"version":"2.3","id":"4RpRCnl0HDU","title":"당신의 여름은 영원할테니까","type":"ani","duration":"2:58","films":["C0015"]},
   {"version":"2.3","id":"Pq1VutwdT1w","title":"그 시절의 첫 음절","type":"cut","duration":"3:07","films":["R0037"]},
   {"version":"2.4","id":"MGrmxOtHu10","title":"어깨를 나란히 하고","type":"cut","duration":"5:03","films":["M0274"]},

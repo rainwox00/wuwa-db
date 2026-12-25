@@ -110,7 +110,7 @@ function glossary(){
 // Each index entry refers to one occurrence, not a translation string.
 let scenes=[], storyRefs=new Map(), questKeys={}, nameRows=new Map(), storyReady=false;
 const positions=new Map();
-let captions={}, sequences={}, aliases={}, roleKeys={};
+let captions={}, sequences={}, aliases={}, roleKeys={}, untimed=new Set();
 let audioOnly=new Set(),mainOnly=new Set();
 const nonSpeech={[-1]:'선택지',[-2]:'내레이션',[-3]:'장면 요약',[-4]:'화면 문구',[-5]:'영상 자막'};
 // Actor slots are local to a scene. Never substitute an NPC name globally.
@@ -118,9 +118,12 @@ const person=line=>line[6]||aliases[line[0]]||line[1];
 function media(id,line){
   if(line[1]===-3||line[1]===-4)return {};
   let caps=captions[line[0]];
-  if(caps?.length>1&&sequences[id])caps=caps.filter(c=>c[0]===sequences[id]);
-  const cut=sequences[id]||caps?.[0]?.[0];
-  return {cut,caps};
+  // A flow state may contain ordinary dialogue and several separate cutscenes.
+  const asset=sequences[id];
+  const code=typeof asset==='string'?asset:asset?.[line[0]];
+  if(caps?.length>1&&code)caps=caps.filter(c=>c[0]===code);
+  const cut=code||caps?.[0]?.[0];
+  return {cut,caps,untimed:untimed.has(line[0])};
 }
 const textOf=c=>c?.text??c??'';
 const visible=s=>s&&!/^\*+$/.test(s);
@@ -128,31 +131,41 @@ const label=(key,lang=1)=>textOf(records[positions.get(key)]?.[lang]);
 const roleLabel=(id,lang=1)=>nonSpeech[id]||
   textOf(nameRows.get(id)?.[lang]);
 const uncertain=(id,flag)=>flag===2||flag===3||!id||(id>=140&&id<=149);
-let movieGroups=[];
-const filmRefs=new Map(),groupByScene=new Map();
+let movieGroups=[],cutView=false;
+const filmRefs=new Map(),groupByRef=new Map(),cutByRef=new Map();
+function hasTranslation(row){
+  return row?.some((cell,j)=>j>0&&visible(textOf(cell).trim()));
+}
 function indexFilms(){
   // Use the same ordered refs for the player, cutscene search and scene viewer.
   scenes.forEach(([id,,,lines],n)=>{
+    const portions=new Map();
     lines.forEach((line,j)=>{
       if(!sequences[id]&&!captions[line[0]])return;
       const {cut,caps}=media(id,line);
-      if(!cut)return;
+      if(!cut||!hasTranslation(records[positions.get(line[0])]))return;
+      if(!portions.has(cut))portions.set(cut,[]);
+      portions.get(cut).push(n*65536+j);
       for(const code of new Set([cut,...(caps||[]).map(c=>c[0])])){
         const film=code.toLowerCase();
         if(!filmRefs.has(film))filmRefs.set(film,[]);
         filmRefs.get(film).push(n*65536+j);
       }
     });
+    // Filter empty QTE slots and adjacent dialogue only in the cutscene view.
+    for(const refs of portions.values()){
+      if(refs.length===lines.length||refs.some(r=>lines[lineNo(r)][3]))continue;
+      for(const ref of refs)cutByRef.set(ref,{refs});
+    }
   });
   for(const codes of movieGroups){
     const refs=codes.flatMap(code=>filmRefs.get(code.toLowerCase())||[]);
     filmRefs.set(codes.join(' + ').toLowerCase(),refs);
-    // Keep branching or partial scenes intact so their local jumps remain valid.
-    const indices=[...new Set(refs.map(sceneNo))];
-    const full=indices.flatMap(n=>scenes[n][3].map((line,j)=>line[3]?-1:n*65536+j));
-    if(full.length===refs.length&&full.every((ref,j)=>ref===refs[j])){
-      for(const n of indices)groupByScene.set(n,{codes,refs});
-    }
+    // Keep local branch targets intact and never join incomplete or repeated parts.
+    if(codes.some(c=>!filmRefs.has(c.toLowerCase()))||new Set(refs).size!==refs.length)continue;
+    if(refs.some(r=>scenes[sceneNo(r)][3][lineNo(r)][3]))continue;
+    const group={codes,refs};
+    for(const ref of refs)groupByRef.set(ref,group);
   }
 }
 function readStory(pack){
@@ -164,7 +177,7 @@ function readStory(pack){
   roleKeys=pack.roles||{};
   audioOnly=new Set(pack.audioOnly);
   mainOnly=new Set(pack.mainOnly);
-  indexFilms();
+  untimed=new Set(pack.untimed);
   for(let i=0;i<records.length;i++){
     const row=records[i];
     positions.set(row[0],i);
@@ -186,10 +199,11 @@ function readStory(pack){
       else storyRefs.set(index,[old,ref]);
     }
   }
+  indexFilms();
   storyReady=true;
 }
 async function loadStory(){
-  const r=await fetch('scenes.bin?v=scene2');
+  const r=await fetch('scenes.bin?v=lines2');
   if(!r.ok)throw Error('Story '+r.status);
   const body=new Blob([await r.arrayBuffer()]).stream().pipeThrough(new DecompressionStream('gzip'));
   const data=await new Response(body).json();
@@ -229,7 +243,7 @@ function sendScene(ref,serial){
   const scene=scenes[sceneNo(ref)];
   if(!scene||!scene[3][lineNo(ref)])return;
   const [id,keys,tip,lines]=scene;
-  const group=groupByScene.get(sceneNo(ref));
+  const group=groupByRef.get(ref)||(cutView&&cutByRef.get(ref));
   const refs=group?.refs||lines.map((_,j)=>sceneNo(ref)*65536+j);
   const langs=[1,2,3,4];
   postMessage({serial,scene:{ref,id,origin:refs.indexOf(ref),codes:group?.codes,titles:langs.map(l=>chapter(keys,l)),tips:langs.map(l=>label(tip,l)),
@@ -249,9 +263,9 @@ function sendMovie(movie){
     const [key,,flag]=line,who=person(line);
     const row=records[positions.get(key)];
     if(!row||seen.has(key)||who===-3||who===-4)return;
-    if(!row.some((v,j)=>j>0&&visible(textOf(v).trim())))return;
+    if(!hasTranslation(row))return;
     seen.add(key);
-    lines.push({who,flag,inferred:!!aliases[key],names:[1,2,3,4].map(l=>roleLabel(who,l)),
+    lines.push({who,flag,untimed:untimed.has(key),inferred:!!aliases[key],names:[1,2,3,4].map(l=>roleLabel(who,l)),
       cells:row.slice(1).map(displayCell)});
   }
   if(movie.related){
@@ -372,6 +386,7 @@ function matcher(q,exact=false){
 }
 function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,page}){
   current=serial;
+  cutView=scope==='cut';
   selectedRefs=new Map();
   const allowed=scope==='all'?null:storyFilter(q,scope,exact);
   matches=[];
@@ -387,7 +402,7 @@ function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,
       if(latest&&!latestIndices.has(i))continue;
       if(saved&&!saved.has(row[0]))continue;
       if(allowed&&!allowed(i))continue;
-      if(allowed&&!row.some((v,j)=>j>0&&visible(textOf(v).trim())))continue;
+      if(allowed&&!hasTranslation(row))continue;
       let found=!q||!!film||(!keyOnly&&(scope==='speaker'||scope==='quest'));
       for(let j=first;!found&&j<=last;j++){
         const cell=row[j];

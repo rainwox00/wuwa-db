@@ -190,7 +190,13 @@ function showMovieLines(lines){
       body.lang=lang===2?'zh-Hans':codes[lang];
       if(!text||/^\*+$/.test(text))body.textContent=text?'원문 별표 처리':'DB 미수록';
       else renderText(body,text,cell.spans,[],lang);
-      row.append(el('strong','',sceneName(line,lang)),body);
+      const speaker=el('strong','',sceneName(line,lang));
+      if(line.untimed){
+        const note=el('small','',' · 장면 대사');
+        note.title='게임 장면에는 있지만 별도 영상 자막에는 없는 대사입니다.';
+        speaker.append(note);
+      }
+      row.append(speaker,body);
       list.append(row);
     }
     if(!lines.length)list.textContent='연결된 대사가 없습니다.';
@@ -373,6 +379,7 @@ function showScene(data){
       }else p.textContent=text;
       info.append(p);
     }
+    if(l.untimed)reference('게임 장면에 포함된 대사 · 별도 영상 자막 미수록');
     if(l.caps)for(const [film,no,ep] of l.caps){
       reference('영상 '+film+' · 자막 '+no+(ep?' · 앙코모에 자막 일치 (화자 정보 없음)':''),ep);
     }
@@ -394,7 +401,7 @@ function showScene(data){
   }
   function paint(lang){
     controls.forEach((b,j)=>pressed(b,languageOrder[j]===lang));
-    const film=data.lines[origin]?.cut||data.lines.find(l=>l.cut)?.cut;
+    const film=data.lines[origin]?.cut;
     $('sceneTitle').textContent=data.titles[lang-1]||data.titles[0]||(film?'컷신':'장면 전체 보기');
     $('sceneTip').textContent=[film?'컷신 '+(data.codes?.join(' + ')||film):'',data.tips[lang-1]||data.tips[0]].filter(Boolean).join(' · ')||data.id;
     const movie=videoByFilm.get(film);
@@ -915,7 +922,7 @@ function reset(){
 reset();
 window.addEventListener('pageshow',e=>{if(e.persisted)reset()});
 
-const worker=new Worker('worker.js?v=parts1');
+const worker=new Worker('worker.js?v=lines2');
 worker.onerror=()=>{failed=true;notice()};
 worker.onmessage=({data})=>{
   if(data.error){failed=true;notice();return}
