@@ -120,7 +120,7 @@ $('theme').onclick=()=>{
 const scene=$('scene');
 const scopes=$('scopes');
 const prompts={all:'텍스트 검색',dialogue:'대사 검색',cut:'컷신 대사 또는 영상 ID',speaker:'화자 이름',mention:'언급된 이름',quest:'임무명 검색'};
-const hints={all:'',cut:'제목을 누르면 명조 공식 유튜브가 열립니다. 확인된 장면은 대사 버튼으로 찾아볼 수 있어요.',dialogue:'장면에 연결된 대사와 선택지만 찾습니다.',speaker:'이름으로 직접 한 대사를 찾습니다. 결과 내 검색으로 대사를 좁힐 수 있어요.',
+const hints={all:'',cut:'제목을 누르면 여기서 공식 영상을 볼 수 있습니다.',dialogue:'장면에 연결된 대사와 선택지만 찾습니다.',speaker:'이름으로 직접 한 대사를 찾습니다. 결과 내 검색으로 대사를 좁힐 수 있어요.',
   mention:'다른 화자가 본문에서 이름을 언급한 대사를 찾습니다. 동명이인이나 부분 일치가 포함될 수 있어요.',
   quest:'임무명이나 장면 ID로 해당 장면의 대사와 선택지를 찾습니다.'};
 let scope='all',noScenes=false;
@@ -131,12 +131,82 @@ const releases=[...new Set(catalog.map(v=>v.version))].reverse();
 let movieType='all';
 for(const entry of catalog)for(const code of entry.films)videoByFilm.set(code,entry);
 function movieLink(movie,label){
-  const a=el('a','movie-link',label+' ↗');
+  const a=el('a','movie-link',label);
   a.href='https://www.youtube.com/watch?v='+movie.id;
-  a.target='_blank';a.rel='noopener noreferrer';
-  a.setAttribute('aria-label',movie.title+' 공식 영상 (새 탭)');
+  a.setAttribute('aria-label',movie.title+' 영상 보기');
+  a.setAttribute('aria-haspopup','dialog');
+  a.onclick=e=>{
+    if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+    e.preventDefault();
+    openMovie(movie,a.href);
+  };
   return a;
 }
+const watch=$('watch'),watchToggle=$('watchToggle'),watchText=$('watchText');
+let watchMovie;
+function openMovie(movie,url){
+  watchMovie=movie;
+  $('watchTitle').textContent=movie.version+' · '+movie.title;
+  $('watchExternal').href=url;
+  watchToggle.hidden=!movie.films.length&&!movie.related;
+  watchToggle.disabled=!ready||noScenes;
+  toggleMovieLines(false);
+  // Load one official player on demand. Keep it mounted across language changes.
+  const frame=el('iframe');
+  frame.title=movie.title+' 공식 영상';
+  frame.referrerPolicy='strict-origin-when-cross-origin';
+  frame.allow='encrypted-media; picture-in-picture; fullscreen';
+  frame.allowFullscreen=true;
+  frame.src='https://www.youtube-nocookie.com/embed/'+movie.id+'?playsinline=1&rel=0&hl=ko';
+  $('watchFrame').replaceChildren(frame);
+  watch.showModal();
+}
+function toggleMovieLines(open){
+  watchText.hidden=!open;
+  watchToggle.setAttribute('aria-expanded',String(open));
+  watchToggle.textContent=open?'대사 접기':watchMovie.related?'관련 대사 보기':'대사 보기';
+  if(open&&!$('watchLang').childElementCount){
+    $('watchLines').textContent='대사를 불러오는 중…';
+    worker.postMessage({movie:watchMovie});
+  }
+}
+function showMovieLines(lines){
+  const list=$('watchLines');
+  const buttons=languageOrder.map(lang=>{
+    const b=el('button','',names[lang]);
+    b.onclick=()=>paint(lang);
+    return b;
+  });
+  $('watchLang').replaceChildren(...buttons);
+  function paint(lang){
+    buttons.forEach((b,i)=>pressed(b,languageOrder[i]===lang));
+    const top=list.getBoundingClientRect().top;
+    const index=[...list.children].findIndex(row=>row.getBoundingClientRect().bottom>top);
+    list.replaceChildren();
+    for(const line of lines){
+      const row=el('div','scene-line');
+      const cell=line.cells[lang-1],text=cell?.text??cell;
+      const body=el('div','content');
+      body.lang=lang===2?'zh-Hans':codes[lang];
+      if(!text||/^\*+$/.test(text))body.textContent=text?'원문 별표 처리':'DB 미수록';
+      else renderText(body,text,cell.spans,[],lang);
+      row.append(el('strong','',sceneName(line,lang)),body);
+      list.append(row);
+    }
+    if(!lines.length)list.textContent='연결된 대사가 없습니다.';
+    if(index>=0)list.scrollTop+=list.children[index].getBoundingClientRect().top-top;
+  }
+  paint(1);
+}
+watchToggle.onclick=()=>toggleMovieLines(watchText.hidden);
+$('watchClose').onclick=()=>watch.close();
+watch.onclick=e=>{if(e.target===watch)watch.close()};
+watch.onclose=()=>{
+  $('watchFrame').replaceChildren();
+  $('watchLines').replaceChildren();
+  $('watchLang').replaceChildren();
+  watchMovie=null;
+};
 function listMovies(){
   const selected=movieVersion.value;
   const items=catalog.filter(v=>(!selected||v.version===selected)&&(movieType==='all'||movieType===v.type));
@@ -468,7 +538,7 @@ $('saved').onclick=()=>{
   }
 };
 document.addEventListener('keydown',e=>{
-  if(dialog.open||scene.open||$('jump').contains(e.target)||e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;
+  if(dialog.open||scene.open||watch.open||$('jump').contains(e.target)||e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;
   if(refine.contains(e.target)){
     if(e.key==='Escape')$('refineClose').click();
     return;
@@ -823,6 +893,7 @@ function run(page=1,restore=null,q=input.value.trim()){
   worker.postMessage(query);
 }
 function reset(){
+  if(watch.open)watch.close();
   if(dialog.open)dialog.close();
   if(scene.open)scene.close();
   setScope('all');
@@ -841,13 +912,18 @@ function reset(){
 reset();
 window.addEventListener('pageshow',e=>{if(e.persisted)reset()});
 
-const worker=new Worker('worker.js?v=films1');
+const worker=new Worker('worker.js?v=player1');
 worker.onerror=()=>{failed=true;notice()};
 worker.onmessage=({data})=>{
   if(data.error){failed=true;notice();return}
+  if(data.movieId){
+    if(watch.open&&watchMovie.id===data.movieId)showMovieLines(data.lines);
+    return;
+  }
   if(data.progress){progress=data.progress;notice();return}
   if(data.ready){
     glossary=data.terms;ready=true;
+    watchToggle.disabled=!data.storyReady;
     for(const b of library.querySelectorAll('.related'))b.disabled=!data.storyReady;
     if(!data.storyReady){
       noScenes=true;scopes.hidden=true;setScope('all');updatePrompt();

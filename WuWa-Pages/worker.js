@@ -212,6 +212,33 @@ function sendScene(ref,serial){
         names:langs.map(l=>roleLabel(who,l)),cells:row?.slice(1).map(displayCell)};
     })}});
 }
+// Read movie lines independently of the search results and current page.
+function sendMovie(movie){
+  const lines=[],seen=new Set();
+  function add(line){
+    const [key,,flag]=line,who=person(line);
+    const row=records[positions.get(key)];
+    if(!row||seen.has(key)||who===-3||who===-4)return;
+    if(!row.some((v,j)=>j>0&&visible(textOf(v).trim())))return;
+    seen.add(key);
+    lines.push({who,flag,inferred:!!aliases[key],names:[1,2,3,4].map(l=>roleLabel(who,l)),
+      cells:row.slice(1).map(displayCell)});
+  }
+  if(movie.related){
+    const ref=storyRefs.get(positions.get(movie.related));
+    if(Number.isInteger(ref))scenes[sceneNo(ref)][3].forEach(add);
+  }
+  for(const code of movie.films){
+    for(const [id,,,rows] of scenes){
+      for(const line of rows){
+        if(sequences[id]!==code&&!captions[line[0]])continue;
+        const m=media(id,line);
+        if(m.cut===code||m.caps?.some(c=>c[0]===code))add(line);
+      }
+    }
+  }
+  postMessage({movieId:movie.id,lines});
+}
 function storyFilter(q,scope,exact){
   const matchesTerm=matcher(q,exact),film=filmQuery(q,scope);
   let speakers=new Set();
@@ -355,6 +382,7 @@ function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,
 }
 onmessage=({data})=>{
   if(data.chunks){latestIndices=new Set(data.latestIndices);load(data.chunks,data.version)}
+  else if(data.movie&&storyReady)sendMovie(data.movie);
   else if(data.storyKey){
     const ref=storyRefs.get(positions.get(data.storyKey));
     if(data.serial===current&&Number.isInteger(ref))sendScene(ref,data.serial);

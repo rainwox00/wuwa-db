@@ -323,6 +323,7 @@ html:has(#scene[open]){overflow:hidden}
 #movieList .movie-group:only-child{grid-column:1/-1}
 .movie-row{border-top:1px solid var(--line);padding:4px 0;min-height:40px;font-size:.94rem}
 .movie-link{overflow-wrap:anywhere;word-break:keep-all;color:var(--ink);flex:1;line-height:1.45;padding:7px 0}
+.movie-link::before{content:'';display:inline-block;border:5px solid transparent;border-left:8px solid var(--focus);margin:0 1px 0 2px}
 .movie-link:hover,#sceneTip .movie-link{color:var(--focus);text-decoration:underline;text-underline-offset:3px}
 .movie-time{font-size:.82rem;color:var(--muted);font-variant-numeric:tabular-nums;margin:0 3px}
 .movie-lines{flex:none}
@@ -332,4 +333,33 @@ html:has(#scene[open]){overflow:hidden}
   #library summary,.movie-filters{padding-left:10px;padding-right:10px}
   #movieTypes button,.movie-lines{padding:6px 7px;min-height:38px}
   .movie-row{gap:3px}
+}
+
+html:has(#watch[open]){overflow:hidden}
+#watch{width:min(880px,96vw);max-width:none;max-height:94vh;max-height:94dvh;overscroll-behavior:contain;background:var(--paper);color:var(--ink);border:1px solid var(--edge);border-radius:12px;padding:0}
+#watch::backdrop{background:#0009}
+.watch-head,.watch-foot,#watchLang{display:flex;align-items:center;gap:6px;padding:6px 10px}
+#watchTitle{margin:0 0 0 4px;flex:1;font-size:1rem;line-height:1.4;word-break:keep-all;overflow-wrap:anywhere}
+.watch-foot{font-size:.89rem}
+#watchExternal{margin-left:auto;padding:9px 4px;color:var(--muted)}
+#watchExternal:hover{text-decoration:underline}
+#watchToggle,#watchLang [aria-pressed=true]{background:var(--id);color:var(--focus);font-weight:600}
+#watchToggle{padding:6px 10px}
+#watchFrame{display:grid;place-items:center;background:#000;min-width:0}
+#watchFrame iframe{width:100%;aspect-ratio:16/9;min-height:200px;max-height:71vh;max-height:71dvh;display:block;border:0}
+#watchText{display:flex;flex-direction:column;min-width:0;min-height:0;max-height:37vh;max-height:37dvh}
+#watchLang{gap:2px;padding:5px 6px;border-bottom:1px solid var(--line)}
+#watchLang button{flex:1;font-size:.87rem}
+#watchLines{overflow:auto;overscroll-behavior:contain;padding:0 6px;outline-offset:-2px}
+#watchLines strong{display:block;color:var(--focus);font-size:.84rem;margin-bottom:3px}
+#watchLines .content{font-size:.94rem}
+@media(min-width:900px), (orientation:landscape) and (min-width:620px){
+  #watch:has(#watchText:not([hidden])){width:min(1220px,96vw)}
+  .watch-body:has(#watchText:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr) clamp(240px,30vw,380px)}
+  #watchText{height:0;min-height:100%;max-height:none}
+}
+@media(max-width:600px){
+  .watch-head,.watch-foot{padding:4px 7px}
+  #watchTitle{font-size:.92rem}
+  .watch-foot{font-size:.84rem}
 }
