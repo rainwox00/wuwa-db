@@ -14,6 +14,44 @@ function request(data){
   assert(answer,'missing worker response');
   return answer;
 }
+// Compare each title search with a full scan of the visible dialogue, independent
+// of the fast cutscene index, video grouping and the number of pages returned.
+function verifyCutSearch(){
+  const pool=records.filter((row,i)=>{
+    if(!hasTranslation(row))return false;
+    const refs=storyRefs.get(i);
+    if(refs===undefined)return false;
+    return [refs].flat().some(r=>{
+      const [id,,,lines]=scenes[sceneNo(r)];
+      return !!media(id,lines[lineNo(r)]).cut;
+    });
+  });
+  function ids(q,options={}){
+    const first=request({q,scope:'cut',...options});
+    const rows=first.rows.slice();
+    for(let n=2;n<=first.total;n++)rows.push(...request({nextPage:n}).rows);
+    return rows.map(r=>r.row[0]);
+  }
+  assert.deepEqual(ids(''),pool.map(row=>row[0]));
+  for(const {title,films} of videos){
+    const term=title.toLowerCase();
+    for(const exact of [false,true]){
+      const expected=pool.filter(row=>row.slice(1).some(cell=>{
+        const text=textOf(cell).toLowerCase();
+        return exact?text.trim()===term:text.includes(term)||cell?.notes?.toLowerCase().includes(term);
+      }));
+      // Older cached pages supplied a filmCode for exact title hits.
+      assert.deepEqual(ids(title,{exact,filmCode:films.join(' + ')}),expected.map(row=>row[0]),title);
+    }
+  }
+  for(const n of [39,40,41]){
+    const text='가'.repeat(n-2)+' 나';
+    assert.equal(matchesLength(text,'short'),n<40);
+    assert.equal(matchesLength(text,'long'),n>=40);
+  }
+  for(const mode of ['short','long'])assert(!matchesLength('',mode));
+  console.log('Cutscene text searches verified:',pool.length,'lines,',videos.length,'titles');
+}
 function verify(msg){
   assert(!msg.error,msg.error);
   assert(msg.storyReady,'Update the story index for this DB version');
@@ -60,6 +98,7 @@ function verify(msg){
   for(const id of ['Character_ChangLi_58_2','MAIN_YHX_94_1','MAIN_YHX_125_1','MAIN_YHX_125_2'])assert(verified.has(id),id);
   assert(total>=1004,'Check for lost cutscene lines');
   console.log(ids.size,'videos,',total,'directly linked lines');
+  verifyCutSearch();
   finished=true;
 }
 onmessage({data:{chunks:meta.chunks,version:meta.version,latestIndices:[],
