@@ -162,6 +162,26 @@ function indexFilms(){
       for(const ref of refs)cutByRef.set(ref,{refs});
     }
   });
+  // Two routes can replay the same scene with a shorter script (e.g. M0317).
+  // Prefer the complete route only in the film index. Preserve every original story ref.
+  for(const [code,refs] of filmRefs){
+    const keyOf=r=>scenes[sceneNo(r)][3][lineNo(r)][0];
+    const unique=new Map();
+    for(const ref of refs){
+      const key=keyOf(ref);
+      if(!unique.has(key))unique.set(key,ref);
+    }
+    if(unique.size===refs.length)continue;
+    const full=[...unique.values()];
+    if(!full.every(r=>sceneNo(r)===sceneNo(full[0])))continue;
+    if(refs.some(r=>{
+      const line=scenes[sceneNo(r)][3][lineNo(r)];
+      const first=unique.get(line[0]);
+      return line[3]||person(line)!==person(scenes[sceneNo(first)][3][lineNo(first)]);
+    }))continue;
+    filmRefs.set(code,full);
+    for(const ref of refs)cutByRef.set(ref,{refs:full,origin:full.indexOf(unique.get(keyOf(ref)))});
+  }
   // Some official edits include dialogue outside the cinematic asset.
   // Attach only explicitly verified IDs, retaining their source scene and speaker.
   for(const [code,keys] of movieTails){
@@ -264,7 +284,7 @@ function sendScene(ref,serial){
   const group=groupByRef.get(ref)||(cutView&&cutByRef.get(ref));
   const refs=group?.refs||lines.map((_,j)=>sceneNo(ref)*65536+j);
   const langs=[1,2,3,4];
-  postMessage({serial,scene:{ref,id,origin:refs.indexOf(ref),codes:group?.codes,titles:langs.map(l=>chapter(keys,l)),tips:langs.map(l=>label(tip,l)),
+  postMessage({serial,scene:{ref,id,origin:group?.origin??refs.indexOf(ref),codes:group?.codes,titles:langs.map(l=>chapter(keys,l)),tips:langs.map(l=>label(tip,l)),
     lines:refs.map(r=>{
       const [sourceId,,,rows]=scenes[sceneNo(r)],line=rows[lineNo(r)];
       const [key,original,flag,jump,episode,alternate]=line,who=person(line);
@@ -283,7 +303,7 @@ function sendMovie(movie){
     if(!row||seen.has(key)||who===-3||who===-4)return;
     if(!hasTranslation(row))return;
     seen.add(key);
-    lines.push({who,flag,untimed:untimed.has(key),inferred:!!aliases[key],names:[1,2,3,4].map(l=>roleLabel(who,l)),
+    lines.push({key,who,flag,untimed:untimed.has(key),inferred:!!aliases[key],names:[1,2,3,4].map(l=>roleLabel(who,l)),
       cells:row.slice(1).map(displayCell)});
   }
   if(movie.related){
@@ -477,12 +497,13 @@ async function searchChanges({serial,page,q,exact,keyOnly,within,lengthMode,chan
     if(current===serial)postMessage({serial,changeError:true});
   }
 }
-function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,page,changes}){
+function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,page,changes,filmCode}){
   current=serial;
   changePage=null;
   if(changes)return searchChanges({serial,page,q,exact,keyOnly,within,lengthMode,changes});
   comparison=null;
   cutView=scope==='cut';
+  if(cutView&&filmCode&&!exact&&!keyOnly&&filmQuery(filmCode,scope))q=filmCode;
   selectedRefs=new Map();
   const allowed=scope==='all'?null:storyFilter(q,scope,exact);
   matches=[];

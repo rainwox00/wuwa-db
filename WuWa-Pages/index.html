@@ -14,11 +14,11 @@
     } catch {}
   </script>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="style.css?v=diff1">
+  <link rel="stylesheet" href="style.css?v=scope2">
   <link rel="stylesheet" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400..700&amp;family=Noto+Sans+SC:wght@400..700&amp;display=swap" media="print" onload="this.media='all'">
-  <script defer src="videos.js?v=diff1"></script>
-  <script defer src="app.js?v=diff1"></script>
+  <script defer src="videos.js?v=scope2"></script>
+  <script defer src="app.js?v=scope2"></script>
 </head>
 <body>
   <main>
@@ -41,6 +41,17 @@
       </nav>
     </header>
     <form id="search" role="search" autocomplete="off">
+      <div id="scopes">
+        <button type="button" id="scopeButton" aria-expanded="false" aria-controls="scopeList" aria-label="검색 범위 전체">전체</button>
+        <div id="scopeList" role="group" aria-label="검색 범위" hidden>
+          <button type="button" value="all" aria-pressed="true">전체<small>모든 번역</small></button>
+          <button type="button" value="dialogue" aria-pressed="false">대사<small>대화와 선택지</small></button>
+          <button type="button" value="cut" aria-pressed="false">컷신<small>공식 영상과 대사</small></button>
+          <button type="button" value="speaker" aria-pressed="false">화자<small>이 인물이 한 말</small></button>
+          <button type="button" value="mention" aria-pressed="false">언급<small>다른 인물이 언급한 말</small></button>
+          <button type="button" value="quest" aria-pressed="false">임무<small>임무명 또는 장면 ID</small></button>
+        </div>
+      </div>
       <input id="q" type="text" aria-label="본문 검색" placeholder="텍스트 검색" enterkeyhint="search" autocapitalize="off" autocomplete="off" spellcheck="false">
       <button type="button" id="clear" aria-label="검색어 지우기" data-icon="x" hidden></button>
       <label class="key-mode" title="본문 전체가 검색어와 일치하는 항목만 찾습니다"><input id="wordOnly" type="checkbox" autocomplete="off">단어</label>
@@ -57,14 +68,6 @@
       </div>
       <div id="changeTypes" role="group" aria-label="변경 유형"></div>
     </section>
-    <div id="scopes" role="group" aria-label="검색 범위">
-      <button value="all" aria-pressed="true">전체</button>
-      <button value="dialogue" aria-pressed="false">대사</button>
-      <button value="cut" aria-pressed="false">컷신</button>
-      <button value="speaker" aria-pressed="false">화자</button>
-      <button value="mention" aria-pressed="false">언급</button>
-      <button value="quest" aria-pressed="false">임무</button>
-    </div>
     <div id="scopeHint" hidden></div>
     <details id="library" hidden>
       <summary>버전별 공식 영상 <span id="movieCount"></span></summary>
@@ -77,7 +80,7 @@
         </div>
       </div>
       <div id="movieList"></div>
-      <p class="movie-note">‘대사’는 컷신 대사를, ‘관련 대사’는 연관된 스토리 장면을 엽니다.</p>
+      <p class="movie-note">대사는 게임 DB 기준입니다. 관련 장면은 영상과 내용이 다를 수 있습니다.</p>
     </details>
     <div id="resultBar">
       <div id="status" role="status"></div>
@@ -130,11 +133,13 @@
       <div id="watchFrame"></div>
       <section id="watchText" hidden>
         <div id="watchLang" role="group" aria-label="영상 대사 언어"></div>
+        <div id="watchInfo"></div>
         <div id="watchLines" tabindex="0" aria-label="DB 대사"></div>
       </section>
     </div>
     <div class="watch-foot">
       <button id="watchToggle" aria-expanded="false" aria-controls="watchText">대사 보기</button>
+      <span id="watchMissing" hidden>대사 미연결</span>
       <a id="watchExternal" target="_blank" rel="noopener noreferrer">YouTube에서 보기 ↗</a>
     </div>
   </dialog>
