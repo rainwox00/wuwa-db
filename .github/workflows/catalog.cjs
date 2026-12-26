@@ -70,6 +70,27 @@ function verifySceneLinks(){
   assert.equal(resolveAddress({id:'',key:'',nth:0}),undefined);
   console.log('Shareable scene locations:',total);
 }
+function verifyFilters(){
+  const compact={loose:true};
+  const hits=(q,filters,options={})=>request({q,filters,lengthMode:'all',...options});
+  assert(hits('고향마저 잊은건가',compact).rows.some(r=>r.row[0]==='MAIN_YHX_94_1'));
+  assert(!hits('고향마저 잊은건가',{}).rows.some(r=>r.row[0]==='MAIN_YHX_94_1'));
+  assert.equal(hits('조화유지',compact).count,hits('조화 유지',compact).count);
+  assert(!hits('탕수육',{exclude:'탕수육'}).count);
+  assert(!hits('MAINYHX941',compact,{keyOnly:true}).rows.some(r=>r.row[0]==='MAIN_YHX_94_1'));
+  assert.equal(hits('탕수육',{}, {exact:true}).rows[0].row[0],'ItemInfo_80000027_Name');
+  assert.equal(hits('카를로타',{sort:'short'}).count,hits('카를로타',{}).count);
+  for(const sort of ['short','long']){
+    const result=hits('카를로타',{sort});
+    const lengths=result.rows.map(r=>Array.from(textOf(r.row[1])).length);
+    for(let i=1;i<lengths.length;i++)assert(sort==='short'?lengths[i-1]<=lengths[i]:lengths[i-1]>=lengths[i]);
+  }
+  const missing=hits('',{missing:'1'});
+  assert.equal(missing.count,records.filter(r=>!readable(textOf(r[1]))).length);
+  for(const q of ['...','?','!',',']){
+    assert.equal(hits(q,compact,{scope:'cut'}).count,hits(q,{},{scope:'cut'}).count);
+  }
+}
 function verify(msg){
   assert(!msg.error,msg.error);
   assert(msg.storyReady,'Update the story index for this DB version');
@@ -125,6 +146,7 @@ function verify(msg){
   console.log(ids.size,'videos,',total,'directly linked lines');
   verifyCutSearch();
   verifySceneLinks();
+  verifyFilters();
   finished=true;
 }
 onmessage({data:{chunks:meta.chunks,version:meta.version,latestIndices:[],
