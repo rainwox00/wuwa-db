@@ -14,11 +14,11 @@
     } catch {}
   </script>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="style.css?v=share2">
+  <link rel="stylesheet" href="style.css?v=share3">
   <link rel="stylesheet" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400..700&amp;family=Noto+Sans+SC:wght@400..700&amp;display=swap" media="print" onload="this.media='all'">
   <script defer src="videos.js?v=scope2"></script>
-  <script defer src="app.js?v=share2"></script>
+  <script defer src="app.js?v=share3"></script>
 </head>
 <body>
   <main>
@@ -84,7 +84,7 @@
     </details>
     <div id="resultBar">
       <div id="status" role="status"></div>
-      <button id="shareResults" class="copy-button" title="검색 조건과 현재 페이지 링크 복사" aria-label="검색 결과 링크 복사" data-icon="link" hidden><span>링크 복사</span></button>
+      <button id="shareResults" title="검색 결과 공유" aria-label="검색 결과 공유" aria-haspopup="dialog" data-icon="share" hidden><span>공유</span></button>
       <button id="refineOpen" aria-controls="refine" aria-expanded="false" data-icon="search" hidden>결과 내 검색</button>
     </div>
     <form id="refine" autocomplete="off" hidden>
@@ -161,6 +161,23 @@
       <div id="termLanguages" role="group" aria-label="용어 설명 언어"></div>
       <div id="termDesc" class="content" aria-live="polite" tabindex="0"></div>
     </div>
+  </dialog>
+  <dialog id="share" aria-labelledby="shareTitle">
+    <div class="share-head">
+      <h2 id="shareTitle">공유</h2>
+      <button id="shareClose" data-icon="x" aria-label="공유 닫기"></button>
+    </div>
+    <div class="share-preview">
+      <div id="shareLabel"></div>
+      <div id="shareText" class="content" tabindex="0"></div>
+    </div>
+    <div class="share-actions">
+      <button id="shareLink" data-icon="link" autofocus>링크 복사</button>
+      <button id="shareQuote" data-icon="copy">대사와 링크 복사</button>
+      <button id="shareDevice" data-icon="share" hidden>기기로 공유</button>
+    </div>
+    <textarea id="manualLink" rows="3" aria-label="직접 복사할 내용" readonly hidden></textarea>
+    <div id="shareMessage" role="status"></div>
   </dialog>
   <div id="toast" role="status"></div>
 </body>

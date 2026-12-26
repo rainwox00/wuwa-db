@@ -2,6 +2,7 @@ const $=id=>document.getElementById(id);
 // GitHub Pages may still serve the previous header while its assets refresh.
 document.querySelectorAll('header nav>button:not(#saved):not(#theme),dialog#about').forEach(n=>n.remove());
 const paths={
+  share:'M12 15V3m-4.5 4.5L12 3l4.5 4.5M6 10H5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-1',
   link:'M10 13a5 5 0 0 0 7.1 0l3-3a5 5 0 0 0-7.1-7.1l-1.7 1.7M14 11a5 5 0 0 0-7.1 0l-3 3a5 5 0 0 0 7.1 7.1l1.7-1.7',
   check:'M4 12l5 5L20 6',
   up:'M5 11l7-7 7 7M12 4v16',
@@ -28,15 +29,23 @@ function copyButton(kind,label,getText){
 function read(k,d){try{return JSON.parse(localStorage.getItem('wavelex.'+k))??d}catch{return d}}
 function save(k,val){try{localStorage.setItem('wavelex.'+k,JSON.stringify(val))}catch{toast('이 브라우저에 설정을 저장할 수 없습니다.')}}
 let timer;
-function toast(s){$('toast').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('toast').textContent='',1800)}
-async function copy(s,b){
-  try{await navigator.clipboard.writeText(s)}
+function toast(s){
+  const n=$('toast');
+  (layers.at(-1)?.node||document.body).append(n);
+  n.textContent=s;clearTimeout(timer);
+  timer=setTimeout(()=>n.textContent='',1800);
+}
+async function writeClipboard(s,parent){
+  try{await navigator.clipboard.writeText(s);return true}
   catch{
-    const t=el('textarea');t.value=s;t.style.position='fixed';t.style.top='0';(b.closest('dialog')||document.body).append(t);t.select();
-    let ok=false;
-    try{ok=document.execCommand('copy')}catch{}finally{t.remove();b.focus({preventScroll:true})}
-    if(!ok)return toast('복사 권한을 확인해 주세요.')
+    const t=el('textarea');
+    t.value=s;t.style.cssText='position:fixed;top:0;left:0;opacity:0';
+    parent.append(t);t.select();
+    try{return document.execCommand('copy')}catch{return false}finally{t.remove()}
   }
+}
+async function copy(s,b){
+  if(!await writeClipboard(s,b.closest('dialog')||document.body))return toast('복사 권한을 확인해 주세요.');
   if(!b.isConnected)return;
   b.classList.add('copied');
   clearTimeout(b.copyTimer);
@@ -161,7 +170,7 @@ function openMovie(movie,url){
   frame.allowFullscreen=true;
   frame.src='https://www.youtube-nocookie.com/embed/'+movie.id+'?playsinline=1&rel=0&hl=ko';
   $('watchFrame').replaceChildren(frame);
-  watch.showModal();
+  present(watch);
 }
 function toggleMovieLines(open){
   watchText.hidden=!open;
@@ -211,8 +220,7 @@ function showMovieLines(lines){
   paint(1);
 }
 watchToggle.onclick=()=>toggleMovieLines(watchText.hidden);
-$('watchClose').onclick=()=>watch.close();
-watch.onclick=e=>{if(e.target===watch)watch.close()};
+$('watchClose').onclick=()=>dismiss(watch);
 watch.onclose=()=>{
   $('watchFrame').replaceChildren();
   $('watchLines').replaceChildren();
@@ -558,7 +566,10 @@ function showScene(data,initialLang=1,shared=false){
       if(searchable){
         name.title='이 화자의 대사 검색';
         name.onclick=()=>{
-          scene.close();
+          // Reuse the scene history slot for the speaker's results. Back
+          // returns to the original result page, including its scroll offset.
+          removeLayer(false);
+          try{history.replaceState(null,'')}catch{}
           if(saved)$('saved').click();
           setScope('speaker');setLength('all');setLatest(false);
           keyOnly.checked=wordOnly.checked=false;
@@ -583,7 +594,9 @@ function showScene(data,initialLang=1,shared=false){
       pick.title='이 대사 선택';pick.setAttribute('aria-label',(j+1)+'번째 항목 선택');
       pick.onclick=()=>jump(j,false);
       const tools=el('div','line-tools');
-      tools.append(pick,copyButton('link',(j+1)+'번째 대사 링크 복사',()=>lineURL(data,j,language)));
+      const shareLineButton=button('share',(j+1)+'번째 대사 공유',()=>shareLine(data,j,language));
+      shareLineButton.setAttribute('aria-haspopup','dialog');
+      tools.append(pick,shareLineButton);
       head.append(tools);
       const cell=l.cells?.[lang-1],s=cell?.text??cell;
       const v=el('div','content');v.lang=lang===2?'zh-Hans':codes[lang];
@@ -608,11 +621,10 @@ function showScene(data,initialLang=1,shared=false){
   };
   $('backToLine').onclick=()=>jump(origin);
   $('backToLine').textContent=shared?'공유한 대사':'검색한 대사';
-  scene.showModal();
+  present(scene);
   paint(initialLang);
 }
-$('sceneClose').onclick=()=>scene.close();
-scene.onclick=e=>{if(e.target===scene)scene.close()};
+$('sceneClose').onclick=()=>dismiss(scene);
 let comparing=false,changeKind='all',priorScope='all';
 const changeLabels={all:'전체',added:'신규',edited:'수정',opened:'공개',removed:'삭제'};
 const fromVersion=$('changeFrom'),toVersion=$('changeTo'),changeLang=$('changeLang');
@@ -752,7 +764,7 @@ $('saved').onclick=()=>{
   }
 };
 document.addEventListener('keydown',e=>{
-  if(dialog.open||scene.open||watch.open||$('jump').contains(e.target)||e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;
+  if(layers.length||$('jump').contains(e.target)||e.isComposing||e.ctrlKey||e.altKey||e.metaKey)return;
   if(refine.contains(e.target)){
     if(e.key==='Escape')$('refineClose').click();
     return;
@@ -852,10 +864,9 @@ function openTerm(entry,language){
   }
   $('termLanguages').replaceChildren(...buttons);
   selectLanguage(language);
-  dialog.showModal();
+  present(dialog);
 }
-$('termClose').onclick=()=>dialog.close();
-dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
+$('termClose').onclick=()=>dismiss(dialog);
 // Preserve both ends of long keys, including the numbers that distinguish related IDs.
 function makeKey(id){
   const key=el('span','key');
@@ -1223,9 +1234,7 @@ function run(page=1,restore=null,q=input.value.trim(),shared=null){
 }
 function reset(){
   switchChanges(false);
-  if(watch.open)watch.close();
-  if(dialog.open)dialog.close();
-  if(scene.open)scene.close();
+  while(layers.length)removeLayer(false);
   setScope('all');
   input.value='';
   previous=null;
@@ -1245,25 +1254,141 @@ function shareURL(p){
   url.hash=p.toString();
   return url.href;
 }
+// Keep the current reading position below each dialog. A browser Back removes
+// exactly one layer, including a share sheet opened over a scene.
+const layers=[];
+let layerId=0,returning=false;
+function readingState(){
+  if(!query||!last||saved)return null;
+  return {params:resultsParams().toString(),y:scrollY,expanded:[...expanded],movieY:$('movieList').scrollTop};
+}
+function present(node){
+  if(node.open)return;
+  const parent=layers.at(-1)?.node;
+  const list=parent===scene?$('sceneList'):parent===watch?$('watchLines'):null;
+  const layer={node,id:++layerId,y:scrollY,list,top:list?.scrollTop,serial};
+  // No search strings are added to the address bar during normal use.
+  try{
+    if(!parent)history.replaceState({reading:readingState()},'');
+    history.pushState({layer:layer.id},'');
+    layer.tracked=true;
+  }catch{}
+  layers.push(layer);
+  node.showModal();
+}
+function removeLayer(restore=true){
+  const layer=layers.pop();
+  if(!layer)return;
+  const {node,list,top,y}=layer;
+  node.close();
+  if(restore){
+    const reposition=()=>{
+      if(serial!==layer.serial||node.open)return;
+      if(list)list.scrollTop=top;
+      window.scrollTo(0,y);
+    };
+    reposition();
+    requestAnimationFrame(reposition);
+  }
+}
+function dismiss(node){
+  const layer=layers.at(-1);
+  if(layer?.node!==node)return;
+  removeLayer();
+  if(layer.tracked&&history.state?.layer===layer.id){
+    returning=true;
+    history.back();
+  }
+}
+for(const node of document.querySelectorAll('dialog')){
+  node.oncancel=e=>{e.preventDefault();dismiss(node)};
+  node.onclick=e=>{if(e.target===node)dismiss(node)};
+}
+window.addEventListener('popstate',e=>{
+  if(returning){returning=false;return}
+  if(layers.length){
+    while(layers.length&&layers.at(-1).id!==e.state?.layer)removeLayer();
+  }else if(e.state?.reading&&metaReady){
+    reset();
+    restoreReading(e.state.reading);
+  }
+});
+// A page restored from bfcache already contains the right results and scroll.
+window.addEventListener('pagehide',e=>{
+  if(!e.persisted){
+    try{history.replaceState({reading:readingState()},'')}catch{}
+  }
+});
+function restoreReading(state){
+  restoreLink(new URLSearchParams(state.params),state);
+  $('movieList').scrollTop=state.movieY;
+}
 function lineURL(data,index,lang){
-  const {sourceId,key,nth}=data.lines[index];
-  const p=new URLSearchParams({line:key,scene:sourceId,lang:codes[lang]});
-  if(nth)p.set('nth',nth);
+  const line=data.lines[index];
+  const p=new URLSearchParams({line:line.key});
+  if(line.short)p.set('s',line.short);
+  else p.set('scene',line.sourceId);
+  if(lang!==1)p.set('lang',codes[lang]);
+  if(line.nth)p.set('nth',line.nth);
   if(data.asCut)p.set('cut','1');
-  // Retain the original viewer when a line belongs to another assembled clip.
-  const a=data.anchor;
-  if(a.id!==sourceId||a.key!==key||a.nth!==nth){
+  if(line.needsAnchor){
+    const a=data.anchor;
     p.set('start',a.key);
-    if(a.id!==sourceId)p.set('source',a.id);
+    if(a.id!==line.sourceId)p.set(a.short?'src':'source',a.short||a.id);
     if(a.nth)p.set('offset',a.nth);
   }
   return shareURL(p);
 }
+const share=$('share'),shareDevice=$('shareDevice'),message=$('shareMessage');
+$('shareClose').onclick=()=>dismiss(share);
+function openShare({url,title,label,text,lang,quote}){
+  $('shareTitle').textContent=title;
+  $('shareLabel').textContent=label;
+  $('shareText').textContent=text;
+  $('shareText').lang=lang||'ko';
+  $('shareText').scrollTop=0;
+  message.textContent='';
+  $('manualLink').hidden=true;
+  $('shareQuote').hidden=!quote;
+  const payload={title:'인게임 번역 비교',text:quote||label+'\n'+text,url};
+  shareDevice.hidden=typeof navigator.share!=='function'||
+    (typeof navigator.canShare==='function'&&!navigator.canShare(payload));
+  async function transfer(value,success){
+    const ok=await writeClipboard(value,share);
+    if(!share.open)return;
+    if(ok){
+      dismiss(share);
+      toast(success);
+    }else{
+      message.textContent='자동 복사가 차단됐습니다. 아래 내용을 직접 복사해 주세요.';
+      const manual=$('manualLink');
+      manual.value=value;manual.hidden=false;manual.focus();manual.select();
+    }
+  }
+  $('shareLink').onclick=()=>transfer(url,'링크를 복사했습니다.');
+  $('shareQuote').onclick=()=>transfer(quote+'\n\n'+url,'대사와 링크를 복사했습니다.');
+  shareDevice.onclick=async()=>{
+    try{
+      await navigator.share(payload);
+      if(share.open)dismiss(share);
+    }catch(e){
+      if(e.name!=='AbortError')message.textContent='기기 공유를 열 수 없습니다. 링크 복사를 이용해 주세요.';
+    }
+  };
+  present(share);
+}
+function shareLine(data,index,lang){
+  const line=data.lines[index],cell=line.cells?.[lang-1],text=cell?.text??cell;
+  const speaker=sceneName(line,lang);
+  const source=data.titles[lang-1]||data.titles[0]||data.tips[lang-1]||data.tips[0]||(line.cut?'컷신 '+line.cut:'장면 '+(index+1));
+  const label=speaker+' · '+source;
+  const visible=text&&!/^\*+$/.test(text);
+  openShare({url:lineURL(data,index,lang),title:'대사 공유',label,lang:codes[lang],
+    text:visible?text:text?'원문 별표 처리':'DB 미수록',quote:visible?label+'\n'+text:''});
+}
 let historyLabels=[];
 const shareResults=$('shareResults');
-shareResults.insertAdjacentHTML('beforeend',icon('check'));
-shareResults.onclick=()=>{
-  if(!last||!query||saved)return;
+function resultsParams(){
   const p=new URLSearchParams({view:query.scope});
   if(query.q)p.set('q',query.q);
   if(query.within)p.set('within',query.within);
@@ -1285,10 +1410,21 @@ shareResults.onclick=()=>{
     }
     if(library.open===!!query.q)p.set('list',library.open?'1':'0');
   }
-  copy(shareURL(p),shareResults);
+  return p;
+}
+shareResults.onclick=()=>{
+  if(!last||!query||saved)return;
+  const filters=[query.keyOnly?'키':query.exact?'단어':'',query.latest?'최신':'',
+    query.lengthMode==='all'?'':lengthButton.textContent,query.within?'결과 내 검색 ‘'+query.within+'’':''];
+  if(query.changes){
+    const {from,to,lang,kind}=query.changes;
+    filters.push(historyLabels[from]+' → '+historyLabels[to],lang?names[lang]:'',kind==='all'?'':changeLabels[kind]);
+  }
+  const label=[comparing?'변경점':scopeButton.textContent,fmt(last.count)+'건',last.total>1?last.page+' / '+last.total+'페이지':''].filter(Boolean).join(' · ');
+  const text=[query.q||(!library.hidden?'공식 영상':'전체 결과'),filters.filter(Boolean).join(' · ')].filter(Boolean).join('\n');
+  openShare({url:shareURL(resultsParams()),title:'검색 결과 공유',label,text});
 };
-function restoreLink(){
-  const p=new URLSearchParams(location.hash.slice(1));
+function restoreLink(p=new URLSearchParams(location.hash.slice(1)),reading=null){
   const get=k=>p.get(k)||'';
   const view=get('view'),key=get('line');
   if(!view&&!key){
@@ -1298,9 +1434,10 @@ function restoreLink(){
   const lang=codes.indexOf(get('lang'));
   const invalid=()=>{$('status').textContent='공유 링크의 조건을 확인할 수 없습니다. 다시 검색해 주세요.'};
   if(key){
-    if(!get('scene'))return invalid();
-    const target={id:get('scene'),key,nth:Number(get('nth'))};
-    const anchor=get('start')?{id:get('source')||target.id,key:get('start'),nth:Number(get('offset'))}:target;
+    if(!get('scene')&&!get('s'))return invalid();
+    const target={id:get('scene'),short:get('s'),key,nth:Number(get('nth'))};
+    const anchor=get('start')?{id:get('source')||target.id,short:get('src')||(get('source')?'':target.short),
+      key:get('start'),nth:Number(get('offset'))}:target;
     input.value=key;
     keyOnly.checked=true;
     updatePrompt();
@@ -1333,7 +1470,7 @@ function restoreLink(){
   }
   updatePrompt();
   const page=Number(get('page'));
-  run(Number.isSafeInteger(page)&&page>0?page:1);
+  run(Number.isSafeInteger(page)&&page>0?page:1,reading);
   if(scope==='cut'&&!titleQuery){
     library.open=p.has('list')?get('list')==='1':!input.value;
     if(!p.has('version'))return;
@@ -1351,10 +1488,9 @@ function reopenLink(){
   if(metaReady)restoreLink();
   else openingSerial=serial;
 }
-window.addEventListener('pageshow',e=>{if(e.persisted)reopenLink()});
 window.addEventListener('hashchange',reopenLink);
 
-const worker=new Worker('worker.js?v=share1');
+const worker=new Worker('worker.js?v=share3');
 worker.onerror=()=>{failed=true;notice()};
 worker.onmessage=({data})=>{
   if(data.error){failed=true;notice();return}
@@ -1399,7 +1535,11 @@ fetch('data/index.json?v=scope2',{cache:'no-cache'}).then(r=>r.json()).then(m=>{
   worker.postMessage({history:m.history,chunks:m.chunks,latestIndices:m.latest,version:m.version,
     movieGroups:catalog.filter(v=>v.films.length>1||v.tail).map(v=>v.films),
     movieTails:catalog.filter(v=>v.tail).map(v=>[v.films.at(-1),v.tail])});
-  if(serial===openingSerial&&!input.value)restoreLink();
+  if(serial===openingSerial&&!input.value){
+    const state=history.state?.reading;
+    if(state&&performance.getEntriesByType('navigation')[0]?.type==='back_forward')restoreReading(state);
+    else restoreLink();
+  }
 }).catch(()=>{
   failed=true;notice();
   if(!query&&location.hash)$('status').textContent='데이터를 불러오지 못했습니다. 새로고침해 주세요.';

@@ -292,8 +292,34 @@ function sceneAddress(ref){
   for(let j=0;j<index;j++)if(lines[j][0]===key)nth++;
   return {id,key,nth};
 }
+// Keep the DB text key readable. Only the verbose scene name gets a short
+// lookup code. Fall back to the full name on a collision, never guess.
+let sceneNames;
+function sceneCode(id){
+  let code=2166136261;
+  for(let i=0;i<id.length;i++)code=Math.imul(code^id.charCodeAt(i),16777619);
+  return (code>>>0).toString(36);
+}
+function indexNames(){
+  if(sceneNames)return;
+  sceneNames=new Map();
+  for(const [id] of scenes){
+    const code=sceneCode(id);
+    sceneNames.set(code,sceneNames.has(code)?null:id);
+  }
+}
+function shortName(id){
+  indexNames();
+  const code=sceneCode(id);
+  return sceneNames.get(code)===id?code:'';
+}
 let sourceScenes;
-function resolveAddress({id,key,nth}){
+function resolveAddress({id,short,key,nth}){
+  if(short){
+    indexNames();
+    id=sceneNames.get(short);
+    if(!id)return;
+  }
   if(!sourceScenes)sourceScenes=new Map(scenes.map(([name],i)=>[name,i]));
   const n=sourceScenes.get(id);
   if(n===undefined)return;
@@ -307,17 +333,21 @@ function sendScene(ref,serial,shared){
   if(!scene||!scene[3][lineNo(ref)])return;
   const [id,keys,tip,lines]=scene;
   const asCut=shared?shared.cut:cutView;
-  const group=groupByRef.get(ref)||(asCut&&cutByRef.get(ref));
+  const viewer=r=>groupByRef.get(r)||(asCut&&cutByRef.get(r));
+  const group=viewer(ref);
   const refs=group?.refs||lines.map((_,j)=>sceneNo(ref)*65536+j);
   const langs=[1,2,3,4];
   const origin=shared?refs.indexOf(resolveAddress(shared.target)):group?.origin??refs.indexOf(ref);
   if(origin<0)return unavailable();
-  postMessage({serial,sharedLang:shared?.lang,scene:{ref,id,origin,anchor:sceneAddress(ref),asCut,codes:group?.codes,titles:langs.map(l=>chapter(keys,l)),tips:langs.map(l=>label(tip,l)),
+  postMessage({serial,sharedLang:shared?.lang,scene:{ref,id,origin,anchor:{...sceneAddress(ref),short:shortName(id)},asCut,codes:group?.codes,titles:langs.map(l=>chapter(keys,l)),tips:langs.map(l=>label(tip,l)),
     lines:refs.map(r=>{
       const [sourceId,,,rows]=scenes[sceneNo(r)],line=rows[lineNo(r)];
       const [key,original,flag,jump,episode,alternate]=line,who=person(line);
       const row=records[positions.get(key)];
-      return {key,nth:sceneAddress(r).nth,who,flag,jump,episode,alternate,original,rawName:roleLabel(original),
+      // Preserve a different entry point only when opening the target directly
+      // would switch scripts (e.g. a cinematic embedded in a longer scene).
+      const needsAnchor=sourceId!==id||viewer(r)!==group;
+      return {key,nth:sceneAddress(r).nth,short:shortName(sourceId),needsAnchor,who,flag,jump,episode,alternate,original,rawName:roleLabel(original),
         inferred:!!aliases[key],roleKey:roleKeys[who],sourceId,...media(sourceId,line),
         names:langs.map(l=>roleLabel(who,l)),cells:row?.slice(1).map(displayCell)};
     })}});

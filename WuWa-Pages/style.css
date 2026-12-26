@@ -483,3 +483,25 @@ html:has(#watch[open]){overflow:hidden}
   #sceneFind{margin:6px 8px 0}
   #scene.keyboard-fit{height:min(92dvh,var(--keyboard-height,92dvh));top:var(--keyboard-top,0px);bottom:auto;margin-top:4px}
 }
+
+/* A single sheet previews only the public portion being shared. */
+html:has(#share[open]){overflow:hidden}
+#share{width:min(404px,calc(100% - 28px));max-width:none;max-height:90vh;max-height:90dvh;overscroll-behavior:contain;padding:14px 16px 12px;border:1px solid var(--edge);border-radius:15px;box-shadow:0 12px 50px #0003;background:var(--paper);color:var(--ink)}
+#share::backdrop{background:#0005}
+#scene[open]~#share::backdrop{background:#0003}
+.share-head{display:flex;align-items:center;justify-content:space-between;margin:0 -5px 10px 2px}
+#shareTitle{font-size:1.06rem;font-weight:650;margin:0}
+.share-preview{background:var(--id);padding:12px 14px;border-radius:9px;overflow-wrap:anywhere}
+#shareLabel{font-size:.85rem;color:var(--focus);font-weight:600;line-height:1.45;max-height:12vh;overflow:auto}
+#shareText{font-size:.96rem;line-height:1.65;margin-top:5px;white-space:pre-wrap;max-height:26vh;max-height:26dvh;overflow:auto;overscroll-behavior:contain}
+.share-actions{margin-top:9px;display:grid;gap:2px}
+.share-actions button{justify-content:flex-start;gap:12px;min-height:44px;padding:10px 12px;color:var(--ink);font-size:.94rem;border-radius:8px}
+.share-actions svg{color:var(--focus);width:18px;height:18px}
+.share-actions button.copied{background:var(--id);color:var(--focus)}
+#shareMessage:not(:empty){font-size:.87rem;margin:6px 0 0;text-align:center;color:var(--focus)}
+#manualLink{width:100%;font:inherit;font-size:16px;background:var(--base);color:var(--ink);border:1px solid var(--edge);border-radius:6px;padding:6px}
+#toast:not(:empty){z-index:10;pointer-events:none;bottom:max(20px,env(safe-area-inset-bottom));width:max-content;max-width:92%}
+@media(max-width:540px){
+  #share{margin:auto auto max(10px,env(safe-area-inset-bottom));width:calc(100% - 16px);padding:12px 14px}
+  .share-actions button{min-height:48px}
+}
