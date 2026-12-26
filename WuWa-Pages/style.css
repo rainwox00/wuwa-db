@@ -460,3 +460,26 @@ html:has(#watch[open]){overflow:hidden}
   .key-mode{gap:3px;padding-left:3px}
   #search button[type=submit]{min-width:30px;padding:3px}
 }
+
+/* Share the displayed results or an individual line without adding header tools. */
+#status{margin-right:auto}
+#shareResults{flex:none;gap:5px;font-size:.875rem;padding:4px 7px}
+#shareResults svg{width:16px;height:16px}
+.copy-button.copied,#findOpen[aria-expanded=true]{color:var(--focus);background:var(--id)}
+#findOpen{margin-left:auto;flex:none}
+.scene-head{gap:3px}
+#sceneFind{flex:none;margin:8px 14px 0;border:1px solid var(--edge);border-radius:7px;padding:1px 2px 1px 10px;background:var(--paper)}
+#sceneFind:focus-within{border-color:var(--focus);box-shadow:0 0 0 1px var(--focus)}
+#findText{flex:1;min-width:0;outline:none;padding:0;font-size:16px;height:34px}
+#findCount{font-size:.82rem;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;margin-inline:4px}
+#sceneFind button{flex:none}
+#sceneFind svg{width:17px;height:17px}
+#findNext svg{transform:rotate(180deg)}
+#sceneList .speaker-row{flex-wrap:wrap}
+#sceneList .speaker-row .speaker-name{min-width:0}
+#sceneList .line-tools{display:flex;align-items:center;margin-left:auto}
+@media(max-width:720px){
+  #shareResults span{display:none}
+  #sceneFind{margin:6px 8px 0}
+  #scene:has(#findText:focus){height:min(92dvh,var(--keyboard-height,92dvh));top:var(--keyboard-top,0px);bottom:auto;margin-top:4px}
+}

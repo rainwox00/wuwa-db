@@ -284,19 +284,40 @@ function context(i){
   const refs=Array.isArray(ref)?ref:[ref];
   return {links:refs.map(describe)};
 }
-function sendScene(ref,serial){
+// Numeric scene offsets change between releases. Resolve shared links by source
+// scene and text ID, distinguishing repeated uses of a line in the same branch.
+function sceneAddress(ref){
+  const [id,,,lines]=scenes[sceneNo(ref)],index=lineNo(ref),key=lines[index][0];
+  let nth=0;
+  for(let j=0;j<index;j++)if(lines[j][0]===key)nth++;
+  return {id,key,nth};
+}
+let sourceScenes;
+function resolveAddress({id,key,nth}){
+  if(!sourceScenes)sourceScenes=new Map(scenes.map(([name],i)=>[name,i]));
+  const n=sourceScenes.get(id);
+  if(n===undefined)return;
+  const j=scenes[n][3].findIndex(line=>line[0]===key&&nth--===0);
+  if(j>=0)return n*65536+j;
+}
+function sendScene(ref,serial,shared){
+  const unavailable=()=>postMessage({serial,missingLine:true});
+  if(!Number.isInteger(ref))return unavailable();
   const scene=scenes[sceneNo(ref)];
   if(!scene||!scene[3][lineNo(ref)])return;
   const [id,keys,tip,lines]=scene;
-  const group=groupByRef.get(ref)||(cutView&&cutByRef.get(ref));
+  const asCut=shared?shared.cut:cutView;
+  const group=groupByRef.get(ref)||(asCut&&cutByRef.get(ref));
   const refs=group?.refs||lines.map((_,j)=>sceneNo(ref)*65536+j);
   const langs=[1,2,3,4];
-  postMessage({serial,scene:{ref,id,origin:group?.origin??refs.indexOf(ref),codes:group?.codes,titles:langs.map(l=>chapter(keys,l)),tips:langs.map(l=>label(tip,l)),
+  const origin=shared?refs.indexOf(resolveAddress(shared.target)):group?.origin??refs.indexOf(ref);
+  if(origin<0)return unavailable();
+  postMessage({serial,sharedLang:shared?.lang,scene:{ref,id,origin,anchor:sceneAddress(ref),asCut,codes:group?.codes,titles:langs.map(l=>chapter(keys,l)),tips:langs.map(l=>label(tip,l)),
     lines:refs.map(r=>{
       const [sourceId,,,rows]=scenes[sceneNo(r)],line=rows[lineNo(r)];
       const [key,original,flag,jump,episode,alternate]=line,who=person(line);
       const row=records[positions.get(key)];
-      return {key,who,flag,jump,episode,alternate,original,rawName:roleLabel(original),
+      return {key,nth:sceneAddress(r).nth,who,flag,jump,episode,alternate,original,rawName:roleLabel(original),
         inferred:!!aliases[key],roleKey:roleKeys[who],sourceId,...media(sourceId,line),
         names:langs.map(l=>roleLabel(who,l)),cells:row?.slice(1).map(displayCell)};
     })}});
@@ -504,7 +525,7 @@ async function searchChanges({serial,page,q,exact,keyOnly,within,lengthMode,chan
     if(current===serial)postMessage({serial,changeError:true});
   }
 }
-function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,page,changes}){
+function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,page,changes,shared}){
   current=serial;
   changePage=null;
   if(changes)return searchChanges({serial,page,q,exact,keyOnly,within,lengthMode,changes});
@@ -551,6 +572,7 @@ function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,
     matches.sort((a,b)=>order.get(records[a][0])-order.get(records[b][0]));
   }
   send(page);
+  if(shared)sendScene(resolveAddress(shared.anchor),serial,shared);
 }
 onmessage=({data})=>{
   if(data.chunks){versions=data.history||[];movieTails=data.movieTails||[];movieGroups=data.movieGroups||[];latestIndices=new Set(data.latestIndices);load(data.chunks,data.version)}

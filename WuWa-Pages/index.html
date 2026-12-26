@@ -14,11 +14,11 @@
     } catch {}
   </script>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="style.css?v=scope2">
+  <link rel="stylesheet" href="style.css?v=share1">
   <link rel="stylesheet" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400..700&amp;family=Noto+Sans+SC:wght@400..700&amp;display=swap" media="print" onload="this.media='all'">
   <script defer src="videos.js?v=scope2"></script>
-  <script defer src="app.js?v=search3"></script>
+  <script defer src="app.js?v=share1"></script>
 </head>
 <body>
   <main>
@@ -84,6 +84,7 @@
     </details>
     <div id="resultBar">
       <div id="status" role="status"></div>
+      <button id="shareResults" class="copy-button" title="검색 조건과 현재 페이지 링크 복사" aria-label="검색 결과 링크 복사" data-icon="link" hidden><span>링크 복사</span></button>
       <button id="refineOpen" aria-controls="refine" aria-expanded="false" data-icon="search" hidden>결과 내 검색</button>
     </div>
     <form id="refine" autocomplete="off" hidden>
@@ -112,9 +113,17 @@
     <div class="scene-panel">
       <div class="scene-head">
         <div><h2 id="sceneTitle"></h2><div id="sceneTip"></div></div>
+        <button id="findOpen" data-icon="search" aria-label="장면 내 검색" title="장면 내 검색" aria-expanded="false" aria-controls="sceneFind"></button>
         <button id="sceneClose" data-icon="x" aria-label="장면 닫기" autofocus></button>
       </div>
       <div id="sceneLang" role="group" aria-label="장면 언어"></div>
+      <form id="sceneFind" autocomplete="off" hidden>
+        <input id="findText" aria-label="장면 내 검색어" placeholder="장면 내 검색" spellcheck="false" autocapitalize="off" enterkeyhint="search">
+        <span id="findCount" role="status"></span>
+        <button type="button" id="findPrev" data-icon="up" aria-label="이전 일치 대사" title="이전 일치 대사"></button>
+        <button type="submit" id="findNext" data-icon="up" aria-label="다음 일치 대사" title="다음 일치 대사"></button>
+        <button type="button" id="findClose" data-icon="x" aria-label="장면 내 검색 닫기" title="장면 내 검색 닫기"></button>
+      </form>
       <div id="sceneList" tabindex="0" aria-label="장면 대화"></div>
       <div class="scene-foot">
         <button id="backToLine">검색한 대사</button>
