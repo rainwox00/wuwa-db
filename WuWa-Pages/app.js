@@ -218,12 +218,60 @@ watch.onclose=()=>{
   $('watchLang').replaceChildren();
   watchMovie=null;
 };
+function movieRow(movie,hit=false){
+  const row=el('div',hit?'movie-row title-hit':'movie-row');
+  const label=hit?movie.version+' · '+movie.title:movie.title;
+  row.append(movieLink(movie,label),el('span','movie-time',hit?(movie.type==='cut'?'컷신':'애니메이션'):movie.duration));
+  if(movie.films.length){
+    const code=movie.films.join(' + ');
+    const b=el('button','movie-lines','대사');
+    b.title=code;
+    b.setAttribute('aria-label',movie.title+' '+code+' 대사 보기');
+    b.onclick=()=>{
+      setLength('all');
+      setLatest(false);
+      input.value=code;
+      keyOnly.checked=wordOnly.checked=false;
+      showRefine(false);updatePrompt();
+      library.open=false;
+      run();
+      $('search').scrollIntoView({block:'start'});
+    };
+    row.append(b);
+  }
+  if(movie.related){
+    const b=el('button','movie-lines related','관련 장면');
+    b.disabled=!ready;
+    b.title='공식 영상과 관련된 스토리 장면';
+    b.setAttribute('aria-label',movie.title+' 관련 스토리 대사 보기');
+    b.onclick=()=>worker.postMessage({storyKey:movie.related,serial});
+    row.append(b);
+  }
+  if(!movie.films.length&&!movie.related)row.append(el('span','unlinked','미연결'));
+  return row;
+}
+// Title matches are independent of the dialogue query, even for an exact title.
+function titleMatches(term){
+  return catalog.filter(v=>v.title.toLowerCase().includes(term))
+    .sort((a,b)=>Number(b.title.toLowerCase()===term)-Number(a.title.toLowerCase()===term));
+}
 function listMovies(){
+  const list=$('movieList');
+  list.scrollTop=0;
+  $('movieLabel').textContent=titleQuery?'영상 제목':'버전별 공식 영상';
+  library.querySelector('.movie-filters').hidden=!!titleQuery;
+  library.querySelector('.movie-note').hidden=!!titleQuery;
+  if(titleQuery){
+    const hits=titleMatches(titleQuery);
+    $('movieCount').textContent=hits.length+'편';
+    const block=el('section','movie-group');
+    for(const movie of hits)block.append(movieRow(movie,true));
+    list.replaceChildren(block);
+    return;
+  }
   const selected=movieVersion.value;
   const items=catalog.filter(v=>(!selected||v.version===selected)&&(movieType==='all'||movieType===v.type));
   $('movieCount').textContent=(selected?selected+' · ':'')+items.length+'편';
-  const list=$('movieList');
-  list.scrollTop=0;
   list.replaceChildren();
   for(const version of releases){
     const group=items.filter(v=>v.version===version);
@@ -235,44 +283,9 @@ function listMovies(){
       const block=el('section','movie-group');
       block.append(el('h4','',type==='cut'?'스토리 컷신':'스토리 애니메이션'));
       for(const movie of movies){
-        const hit=titleQuery&&movie.title.toLowerCase().includes(titleQuery);
-        const row=el('div',hit?'movie-row title-hit':'movie-row');
-        row.append(movieLink(movie,movie.title),el('span','movie-time',movie.duration));
-        if(movie.films.length){
-          const code=movie.films.join(' + ');
-          const b=el('button','movie-lines','대사');
-          b.title=code;
-          b.setAttribute('aria-label',movie.title+' '+code+' 대사 보기');
-          b.onclick=()=>{
-            setLength('all');
-            setLatest(false);
-            input.value=code;
-            keyOnly.checked=wordOnly.checked=false;
-            showRefine(false);updatePrompt();
-            library.open=false;
-            run();
-            $('search').scrollIntoView({block:'start'});
-          };
-          row.append(b);
-        }
-        if(movie.related){
-          const b=el('button','movie-lines related','관련 장면');
-          b.disabled=!ready;
-          b.title='공식 영상과 관련된 스토리 장면';
-          b.setAttribute('aria-label',movie.title+' 관련 스토리 대사 보기');
-          b.onclick=()=>worker.postMessage({storyKey:movie.related,serial});
-          row.append(b);
-        }
-        if(!movie.films.length&&!movie.related)row.append(el('span','unlinked','미연결'));
-        block.append(row);
+        block.append(movieRow(movie));
       }
       list.append(block);
-    }
-  }
-  if(titleQuery){
-    for(const row of list.querySelectorAll('.movie-row.title-hit')){
-      const group=row.parentNode;
-      group.insertBefore(row,group.querySelector('.movie-row:not(.title-hit)'));
     }
   }
   if(!items.length)list.append(el('p','','이 버전에 등록된 해당 유형의 영상이 없습니다.'));
@@ -663,8 +676,8 @@ document.addEventListener('keydown',e=>{
 });
 $('search').onsubmit=e=>{
   e.preventDefault();
-  if(!library.hidden)library.open=!input.value.trim();
   run();
+  if(!library.hidden)library.open=!input.value.trim()||!!titleQuery;
 };
 input.oninput=()=>{$('clear').hidden=!input.value;if(!input.value.trim()){showRefine(false);run()}};
 $('clear').onclick=()=>{input.value='';showRefine(false);run();input.focus()};
@@ -1039,7 +1052,7 @@ function render(result){
   searching(false);
   last=result;
   const {count,groups,rows,page,total}=result;
-  $('status').textContent=(comparing?'변경점 ':saved?'북마크 ':latest?'최신 결과 ':'검색 결과 ')+fmt(count)+'건';
+  $('status').textContent=(comparing?'변경점 ':saved?'북마크 ':latest?'최신 결과 ':titleQuery?'컷신 대사 ':'검색 결과 ')+fmt(count)+'건';
   if(groups<count)$('status').append(el('span','group-count','중복 제외 '+fmt(groups)+'건'));
   $('refineOpen').hidden=!count&&refine.hidden;
   if(comparing)paintCounts(result.totals);
@@ -1054,7 +1067,7 @@ function render(result){
     window.scrollTo(0,readingY);
   }
   if(!count){
-    $('status').textContent=titleQuery&&!query.within&&!latest&&lengthMode==='all'?'일치하는 대사가 없습니다. 위 영상 목록에서 제목을 확인하세요.':saved&&!books.size?'저장한 북마크가 없습니다.':
+    $('status').textContent=titleQuery&&!query.within&&!latest&&lengthMode==='all'?'컷신 대사에 일치하는 본문이 없습니다.':saved&&!books.size?'저장한 북마크가 없습니다.':
       query.within?'결과 내 검색과 일치하는 항목이 없습니다.':
       lengthMode!=='all'?'글자 수 조건에 맞는 결과가 없습니다.':
       query.exact?'정확히 일치하는 항목이 없습니다.':comparing?'조건에 맞는 변경점이 없습니다.':'검색 결과가 없습니다.';
@@ -1099,23 +1112,15 @@ function run(page=1,restore=null,q=input.value.trim()){
   $('cards').replaceChildren();
   $('pages').hidden=true;
   const term=!library.hidden&&q&&!keyOnly.checked&&!wordOnly.checked?q.toLowerCase():'';
-  const titles=term?catalog.filter(m=>m.title.toLowerCase().includes(term)):[];
-  const exactTitle=titles.filter(m=>m.title.toLowerCase()===term);
-  const newTitle=titles.length?term:'';
-  if(newTitle!==titleQuery||(!restore&&newTitle)){
+  const newTitle=term&&catalog.some(m=>m.title.toLowerCase().includes(term))?term:'';
+  if(newTitle!==titleQuery){
     titleQuery=newTitle;
-    if(titleQuery){
-      movieVersion.value=titles.every(m=>m.version===titles[0].version)?titles[0].version:'';
-      movieType='all';
-      for(const b of movieTypes.children)pressed(b,b.value==='all');
-      listMovies();
-      library.open=true;
-    }else listMovies();
+    listMovies();
+    if(!library.hidden)library.open=!!titleQuery;
   }
   if(!library.hidden&&!q&&!restore)library.open=true;
   if(!comparing&&!q&&!saved&&!latest&&scope!=='cut'){searching(false);query=restoreView=null;return}
   query={q,scope,within,latest,keyOnly:keyOnly.checked,exact:wordOnly.checked,lengthMode,bookmarks:saved?[...books]:null,serial,page};
-  if(exactTitle.length===1&&exactTitle[0].films.length)query.filmCode=exactTitle[0].films.join(' + ');
   if(comparing){
     paintCounts();
     query.changes={from:+fromVersion.value,to:+toVersion.value,kind:changeKind,lang:+changeLang.value};
@@ -1145,7 +1150,7 @@ function reset(){
 reset();
 window.addEventListener('pageshow',e=>{if(e.persisted)reset()});
 
-const worker=new Worker('worker.js?v=scope2');
+const worker=new Worker('worker.js?v=search3');
 worker.onerror=()=>{failed=true;notice()};
 worker.onmessage=({data})=>{
   if(data.error){failed=true;notice();return}

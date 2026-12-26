@@ -137,6 +137,7 @@ const roleLabel=(id,lang=1)=>nonSpeech[id]||
 const uncertain=(id,flag)=>flag===2||flag===3||!id||(id>=140&&id<=149);
 let movieGroups=[],cutView=false;
 const filmRefs=new Map(),groupByRef=new Map(),cutByRef=new Map();
+let cutIndices=[];
 function hasTranslation(row){
   return row?.some((cell,j)=>j>0&&visible(textOf(cell).trim()));
 }
@@ -196,6 +197,12 @@ function indexFilms(){
       linkedLines.set(key,code);
     }
   }
+  // Preserve DB order for text searches, including cutscenes without a YouTube link.
+  const indices=new Set();
+  for(const refs of filmRefs.values()){
+    for(const r of refs)indices.add(positions.get(scenes[sceneNo(r)][3][lineNo(r)][0]));
+  }
+  cutIndices=[...indices].sort((a,b)=>a-b);
   for(const codes of movieGroups){
     const refs=codes.flatMap(code=>filmRefs.get(code.toLowerCase())||[]);
     filmRefs.set(codes.join(' + ').toLowerCase(),refs);
@@ -315,8 +322,8 @@ function sendMovie(movie){
   }
   postMessage({movieId:movie.id,lines});
 }
-function storyFilter(q,scope,exact){
-  const matchesTerm=matcher(q,exact),film=filmQuery(q,scope);
+function storyFilter(q,scope,exact,film){
+  const matchesTerm=matcher(q,exact);
   const selected=film&&new Set(filmRefs.get(film));
   let speakers=new Set();
   const exactNames=new Set();
@@ -407,7 +414,7 @@ function matchesLength(cell,mode){
       if(++count>40)break;
     }
   }
-  return mode==='short'?count<=40:count>=40;
+  return mode==='short'?count<40:count>=40;
 }
 function matcher(q,exact=false){
   const term=q.toLowerCase(), fold=q.toUpperCase()!==term;
@@ -497,24 +504,27 @@ async function searchChanges({serial,page,q,exact,keyOnly,within,lengthMode,chan
     if(current===serial)postMessage({serial,changeError:true});
   }
 }
-function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,page,changes,filmCode}){
+function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,page,changes}){
   current=serial;
   changePage=null;
   if(changes)return searchChanges({serial,page,q,exact,keyOnly,within,lengthMode,changes});
   comparison=null;
   cutView=scope==='cut';
-  if(cutView&&filmCode&&!exact&&!keyOnly&&filmQuery(filmCode,scope))q=filmCode;
+  // Only an explicit film ID can request a complete script. Never rewrite text to a title's ID.
+  const film=!exact&&!keyOnly&&filmQuery(q,scope);
   selectedRefs=new Map();
-  const allowed=scope==='all'?null:storyFilter(q,scope,exact);
+  const allowed=scope==='all'?null:storyFilter(q,scope,exact,film);
   matches=[];
   extraIds=new Map();
   matchCount=0;
   const buckets=new Map(),saved=bookmarks&&new Set(bookmarks);
   const matchesCell=matcher(q,exact),refine=within&&matcher(within);
   // The second term always narrows the matching IDs by translation text.
-  const first=keyOnly?0:1,last=keyOnly?0:4,film=filmQuery(q,scope);
+  const first=keyOnly?0:1,last=keyOnly?0:4;
   if(q||saved||latest||scope==='cut'){
-    for(let i=0;i<records.length;i++){
+    const limit=cutView?cutIndices.length:records.length;
+    for(let at=0;at<limit;at++){
+      const i=cutView?cutIndices[at]:at;
       const row=records[i];
       if(latest&&!latestIndices.has(i))continue;
       if(saved&&!saved.has(row[0]))continue;
