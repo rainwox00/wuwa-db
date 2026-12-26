@@ -433,6 +433,7 @@ function showScene(data,initialLang=1,shared=false){
   }
   function toggleFind(on){
     find.hidden=!on;
+    if(!on)scene.classList.remove('keyboard-fit');
     open.setAttribute('aria-expanded',String(on));
     if(on){field.focus();field.select()}
     else{
@@ -462,15 +463,21 @@ function showScene(data,initialLang=1,shared=false){
   };
   function fitKeyboard(){
     const vv=window.visualViewport;
-    if(!scene.open||!vv||find.hidden||document.activeElement!==field)return;
+    if(!scene.open||!vv||find.hidden)return;
+    // A blur precedes click on touch screens. Move the sheet only on a real
+    // viewport change, so the tapped control stays under the pointer.
+    scene.classList.toggle('keyboard-fit',vv.height<document.documentElement.clientHeight-80);
     scene.style.setProperty('--keyboard-height',Math.max(150,vv.height-8)+'px');
     scene.style.setProperty('--keyboard-top',vv.offsetTop+'px');
     jump(selected);
   }
   field.onfocus=fitKeyboard;
+  find.onmousedown=e=>{if(document.activeElement===field&&e.target.closest('button'))e.preventDefault()};
   window.visualViewport?.addEventListener('resize',fitKeyboard);
   scene.onclose=()=>{
     window.visualViewport?.removeEventListener('resize',fitKeyboard);
+    scene.classList.remove('keyboard-fit');
+    find.onmousedown=null;
     list.replaceChildren();$('sceneLang').replaceChildren();info.replaceChildren();
     field.value='';
     scene.onkeydown=scene.onclose=field.oninput=field.onfocus=find.onsubmit=null;
@@ -1272,9 +1279,11 @@ shareResults.onclick=()=>{
     if(lang)p.set('lang',codes[lang]);
   }
   if(query.scope==='cut'&&!titleQuery){
-    p.set('version',movieVersion.value);
-    p.set('type',movieType);
-    p.set('list',library.open?'1':'0');
+    if(library.open||movieVersion.value!==releases[0]||movieType!=='all'){
+      p.set('version',movieVersion.value);
+      p.set('type',movieType);
+    }
+    if(library.open===!!query.q)p.set('list',library.open?'1':'0');
   }
   copy(shareURL(p),shareResults);
 };
@@ -1325,12 +1334,13 @@ function restoreLink(){
   updatePrompt();
   const page=Number(get('page'));
   run(Number.isSafeInteger(page)&&page>0?page:1);
-  if(scope==='cut'&&!titleQuery&&p.has('list')){
+  if(scope==='cut'&&!titleQuery){
+    library.open=p.has('list')?get('list')==='1':!input.value;
+    if(!p.has('version'))return;
     movieVersion.value=releases.includes(get('version'))?get('version'):'';
     movieType=['cut','ani'].includes(get('type'))?get('type'):'all';
     for(const b of movieTypes.children)pressed(b,b.value===movieType);
     listMovies();
-    library.open=get('list')==='1';
   }
 }
 

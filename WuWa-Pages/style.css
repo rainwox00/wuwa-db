@@ -481,5 +481,5 @@ html:has(#watch[open]){overflow:hidden}
 @media(max-width:720px){
   #shareResults span{display:none}
   #sceneFind{margin:6px 8px 0}
-  #scene:has(#findText:focus){height:min(92dvh,var(--keyboard-height,92dvh));top:var(--keyboard-top,0px);bottom:auto;margin-top:4px}
+  #scene.keyboard-fit{height:min(92dvh,var(--keyboard-height,92dvh));top:var(--keyboard-top,0px);bottom:auto;margin-top:4px}
 }
