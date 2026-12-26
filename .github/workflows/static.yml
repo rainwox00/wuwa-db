@@ -6,6 +6,7 @@ on:
     paths:
       - 'WuWa-Pages/**'
       - '.github/workflows/static.yml'
+      - '.github/workflows/catalog.cjs'
   workflow_dispatch:
 
 permissions:
@@ -28,6 +29,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Check video, search and scene links
+        # Keep text-only updates available if the corresponding scene DB arrives later.
+        continue-on-error: true
+        working-directory: WuWa-Pages
+        run: node ../.github/workflows/catalog.cjs
       - name: Build latest filter and translation change history
         shell: python
         run: |
