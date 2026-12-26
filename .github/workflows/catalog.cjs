@@ -60,7 +60,10 @@ function verifySceneLinks(){
     names.add(id);
     for(let j=0;j<lines.length;j++){
       const ref=i*65536+j;
-      assert.equal(resolveAddress(sceneAddress(ref)),ref,id);
+      const address=sceneAddress(ref);
+      assert.equal(resolveAddress(address),ref,id);
+      const short=shortName(id);
+      if(short)assert.equal(resolveAddress({short,key:address.key,nth:address.nth}),ref,id);
       total++;
     }
   }
@@ -104,8 +107,9 @@ function verify(msg){
       for(const link of hit.links){
         const {scene}=request({sceneRef:link.ref});
         assert.equal(scene.origin,i,hit.row[0]);
-        const {key,sourceId,nth}=scene.lines[i];
-        const shared={anchor:scene.anchor,target:{id:sourceId,key,nth},cut:true,lang:3};
+        const {key,sourceId,nth,short,needsAnchor}=scene.lines[i];
+        const target={id:short?undefined:sourceId,short,key,nth};
+        const shared={anchor:needsAnchor?scene.anchor:target,target,cut:true,lang:3};
         sendScene(resolveAddress(shared.anchor),1,shared);
         assert.equal(answer.sharedLang,3);
         assert.equal(answer.scene.origin,i,key);
