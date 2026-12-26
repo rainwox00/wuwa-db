@@ -52,6 +52,21 @@ function verifyCutSearch(){
   for(const mode of ['short','long'])assert(!matchesLength('',mode));
   console.log('Cutscene text searches verified:',pool.length,'lines,',videos.length,'titles');
 }
+function verifySceneLinks(){
+  const names=new Set();
+  let total=0;
+  for(const [i,[id,,,lines]] of scenes.entries()){
+    assert(!names.has(id),'Duplicate scene ID '+id);
+    names.add(id);
+    for(let j=0;j<lines.length;j++){
+      const ref=i*65536+j;
+      assert.equal(resolveAddress(sceneAddress(ref)),ref,id);
+      total++;
+    }
+  }
+  assert.equal(resolveAddress({id:'',key:'',nth:0}),undefined);
+  console.log('Shareable scene locations:',total);
+}
 function verify(msg){
   assert(!msg.error,msg.error);
   assert(msg.storyReady,'Update the story index for this DB version');
@@ -89,6 +104,12 @@ function verify(msg){
       for(const link of hit.links){
         const {scene}=request({sceneRef:link.ref});
         assert.equal(scene.origin,i,hit.row[0]);
+        const {key,sourceId,nth}=scene.lines[i];
+        const shared={anchor:scene.anchor,target:{id:sourceId,key,nth},cut:true,lang:3};
+        sendScene(resolveAddress(shared.anchor),1,shared);
+        assert.equal(answer.sharedLang,3);
+        assert.equal(answer.scene.origin,i,key);
+        assert.equal(answer.scene.lines[i].key,key);
         assert.deepEqual(scene.lines.map(l=>l.key),keys,q);
         assert.deepEqual(scene.lines[i].names,lines[i].names,hit.row[0]);
       }
@@ -99,6 +120,7 @@ function verify(msg){
   assert(total>=1004,'Check for lost cutscene lines');
   console.log(ids.size,'videos,',total,'directly linked lines');
   verifyCutSearch();
+  verifySceneLinks();
   finished=true;
 }
 onmessage({data:{chunks:meta.chunks,version:meta.version,latestIndices:[],
