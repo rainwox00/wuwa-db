@@ -14,11 +14,11 @@
     } catch {}
   </script>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="style.css?v=share3">
+  <link rel="stylesheet" href="style.css?v=tools1">
   <link rel="stylesheet" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400..700&amp;family=Noto+Sans+SC:wght@400..700&amp;display=swap" media="print" onload="this.media='all'">
   <script defer src="videos.js?v=scope2"></script>
-  <script defer src="app.js?v=share3"></script>
+  <script defer src="app.js?v=tools1"></script>
 </head>
 <body>
   <main>
@@ -27,15 +27,7 @@
       <nav aria-label="도구">
         <span><button id="changeOpen" aria-controls="changePanel" aria-pressed="false" title="버전별 번역 변경점" hidden>변경점</button></span>
         <span><button id="latest" aria-pressed="false" title="최근 DB에 추가된 ID와 새로 공개된 번역만 보기">최신</button></span>
-        <div id="lengthFilter">
-          <button id="lengthButton" aria-expanded="false" aria-controls="lengthOptions" title="한국어 글자 수 필터">글자 수</button>
-          <div id="lengthOptions" role="group" aria-labelledby="lengthHint" hidden>
-            <div id="lengthHint">한국어 기준 · 공백 포함</div>
-            <button value="all" aria-pressed="true">전체</button>
-            <button value="short" aria-pressed="false">40자 미만</button>
-            <button value="long" aria-pressed="false">40자 이상</button>
-          </div>
-        </div>
+        <div id="lengthFilter"><button id="lengthButton" aria-haspopup="dialog" aria-controls="filters" title="글자 수와 검색 조건">필터</button></div>
         <button id="saved" data-icon="bookmark" title="북마크" aria-label="북마크" aria-pressed="false"></button>
         <button id="theme" aria-label="다크 모드"></button>
       </nav>
@@ -58,6 +50,13 @@
       <label class="key-mode" title="텍스트 ID에서만 검색합니다"><input id="keyOnly" type="checkbox" autocomplete="off">키</label>
       <button type="submit" aria-label="검색" data-icon="search"></button>
     </form>
+    <div id="recentTerms" hidden></div>
+    <div id="activeFilters" hidden></div>
+    <div id="bookTools" hidden>
+      <select id="folderList" aria-label="북마크 폴더"></select>
+      <button id="bookExport">내보내기</button><button id="bookImport">가져오기</button>
+      <input type="file" id="bookFile" accept=".json,application/json" hidden>
+    </div>
     <section id="changePanel" aria-label="변경점 비교" hidden>
       <div class="versions">
         <select id="changeFrom" aria-label="이전 버전"></select><span aria-hidden="true">→</span>
@@ -109,14 +108,51 @@
     </nav>
   </main>
   <button id="toTop" aria-label="맨 위로" title="맨 위로" data-icon="up" hidden></button>
+  <dialog class="utility" id="filters" aria-labelledby="filtersTitle">
+    <div class="share-head"><h2 id="filtersTitle">검색 필터</h2><button data-icon="x" aria-label="필터 닫기" data-close></button></div>
+    <form id="filterForm" autocomplete="off">
+      <label>글자 수 <select id="sizeChoice"><option value="all">전체</option><option value="short">40자 미만</option><option value="long">40자 이상</option></select></label>
+      <label>정렬 <select id="sortChoice"><option value="">기본순</option><option value="short">짧은순</option><option value="long">긴순</option><option value="new">최신 항목 우선</option></select></label>
+      <small>글자 수와 길이 정렬은 한국어 기준이며 공백을 포함합니다.</small>
+      <label class="check"><input type="checkbox" id="looseChoice">공백·문장부호 무시 <small>본문 검색</small></label>
+      <label>제외어 <input id="excludeChoice" type="text" placeholder="제외할 단어나 구절" enterkeyhint="done"></label>
+      <label>번역 누락 <select id="missingChoice"><option value="">전체</option><option value="any">한 언어 이상</option><option value="1">한국어</option><option value="3">영어</option><option value="4">일본어</option><option value="2">중국어</option></select></label>
+      <small>빈칸과 별표 처리된 번역을 찾습니다.</small>
+      <details><summary>사용 환경</summary>
+        <label class="check"><input type="checkbox" id="pinChoice">검색창 상단 고정</label>
+        <label class="check"><input type="checkbox" id="recentChoice">이 탭에서 최근 검색어 기억</label>
+        <button type="button" id="forget">최근 검색어 지우기</button>
+      </details>
+      <div class="tool-actions"><button type="button" id="filterReset">필터 초기화</button><button class="primary" type="submit">적용</button></div>
+    </form>
+  </dialog>
+  <dialog class="utility" id="inspect" aria-labelledby="entryTitle">
+    <div class="share-head"><h2 id="entryTitle">번역 상세</h2><button data-icon="x" aria-label="번역 상세 닫기" data-close></button></div>
+    <div id="entryId"></div>
+    <div class="tool-actions"><label class="check"><input type="checkbox" id="sourceMode">태그 원문</label><button id="pickCopy" class="primary">선택 복사</button></div>
+    <div id="entryText"></div>
+    <div id="folderEdit" hidden><label>북마크 폴더 <input id="folderName" list="folderNames" maxlength="40" placeholder="미분류"></label><datalist id="folderNames"></datalist><button id="folderSave">저장</button></div>
+    <details id="oldVersions"><summary>이 ID의 변경 이력</summary><div id="timeRows"></div></details>
+  </dialog>
   <dialog id="scene" aria-labelledby="sceneTitle">
     <div class="scene-panel">
       <div class="scene-head">
         <div><h2 id="sceneTitle"></h2><div id="sceneTip"></div></div>
         <button id="findOpen" data-icon="search" aria-label="장면 내 검색" title="장면 내 검색" aria-expanded="false" aria-controls="sceneFind"></button>
+        <button id="moreScene" aria-label="장면 도구" title="장면 도구" aria-controls="sceneTools" aria-expanded="false" data-icon="more"></button>
         <button id="sceneClose" data-icon="x" aria-label="장면 닫기" autofocus></button>
       </div>
       <div id="sceneLang" role="group" aria-label="장면 언어"></div>
+      <div id="sceneTools" hidden>
+        <div class="scene-options">
+          <button id="compareLine" aria-pressed="false">4개 언어</button>
+          <button id="focusSpeaker" aria-pressed="false">화자 강조</button>
+          <button id="selectLines" aria-pressed="false">여러 줄 선택</button>
+          <button id="fontDown" aria-label="장면 글자 작게">가−</button><button id="fontUp" aria-label="장면 글자 크게">가+</button>
+        </div>
+        <div id="nearby"><button id="earlier">‹ 이전 장면</button><span>같은 임무 · DB 순서</span><button id="later">다음 장면 ›</button></div>
+      </div>
+      <div id="selectionBar" hidden><button id="pickEvery">전체 선택</button><button id="copyLines"></button><button id="endSelection">취소</button></div>
       <form id="sceneFind" autocomplete="off" hidden>
         <input id="findText" aria-label="장면 내 검색어" placeholder="장면 내 검색" spellcheck="false" autocapitalize="off" enterkeyhint="search">
         <span id="findCount" role="status"></span>

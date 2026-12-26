@@ -68,7 +68,7 @@ function formatted(raw,display=false){
   return display?{raw,text,spans:spans.filter(s=>s.end>s.start)}:{raw,text,notes:notes.join('\n')};
 }
 // Retry only the affected file if a transfer fails or is incomplete.
-async function loadPart(name){
+async function loadPart(name,onlyId){
   for(let attempt=0; ;attempt++){
     try{
       const response=await fetch('data/'+name,{cache:attempt?'reload':'default'});
@@ -78,6 +78,7 @@ async function loadPart(name){
       const raw=new Uint8Array(bytes)[0]===31 ? stream.pipeThrough(new DecompressionStream('gzip')):stream;
       const part=await new Response(raw).json();
       if(!Array.isArray(part))throw Error('Invalid search data');
+      if(onlyId!==undefined)return part.find(row=>row[0]===onlyId);
       for(const row of part){
         for(let j=1;j<row.length;j++)row[j]=formatted(row[j]);
       }
@@ -215,6 +216,7 @@ function indexFilms(){
 }
 function readStory(pack){
   questKeys=pack.quests;
+  questTypes=pack.questTypes||{};
   scenes=pack.scenes;
   captions=pack.caps||{};
   sequences=pack.cuts||{};
@@ -248,7 +250,7 @@ function readStory(pack){
   storyReady=true;
 }
 async function loadStory(){
-  const r=await fetch('scenes.bin?v=lines2');
+  const r=await fetch('scenes.bin?v=tools1');
   if(!r.ok)throw Error('Story '+r.status);
   const body=new Blob([await r.arrayBuffer()]).stream().pipeThrough(new DecompressionStream('gzip'));
   const data=await new Response(body).json();
@@ -271,10 +273,35 @@ function sourceType(key){
 }
 const sceneNo=ref=>Math.floor(ref/65536);
 const lineNo=ref=>ref%65536;
+let questTypes={};
+function questKind(keys){
+  const types=new Set();
+  for(const key of keys){
+    const id=/^Quest_(\d+)_/.exec(key)?.[1];
+    if(id&&questTypes[id])types.add(questTypes[id]);
+  }
+  return types.size===1?label('QuestType_'+[...types][0]+'_QuestTypeName'):'';
+}
+// The DB order is a reading aid, not a storyline or branch order.
+function neighbours(n){
+  const keys=scenes[n][1];
+  const quest=keys.filter(k=>k.startsWith('Quest_'));
+  const same=quest.length===1?quest[0]:keys.length===1?keys[0]:null;
+  if(!same)return {};
+  function seek(dir){
+    for(let i=n+dir;i>=0&&i<scenes.length;i+=dir){
+      const [,other,,lines]=scenes[i];
+      if(!other.includes(same))continue;
+      const j=lines.findIndex(l=>hasTranslation(records[positions.get(l[0])]));
+      if(j>=0)return i*65536+j;
+    }
+  }
+  return {prev:seek(-1),next:seek(1),quest:label(same)};
+}
 function describe(ref){
   const [id,keys,,lines]=scenes[sceneNo(ref)];
   const line=lines[lineNo(ref)],who=person(line);
-  return {ref,id,title:chapter(keys),who,name:roleLabel(who),flag:line[2],
+  return {ref,id,title:[questKind(keys),chapter(keys)].filter(Boolean).join(' · '),who,name:roleLabel(who),flag:line[2],
     inferred:!!aliases[line[0]],cut:media(id,line).cut,viaVideo:linkedLines.has(line[0])};
 }
 let selectedRefs=new Map();
@@ -326,20 +353,20 @@ function resolveAddress({id,short,key,nth}){
   const j=scenes[n][3].findIndex(line=>line[0]===key&&nth--===0);
   if(j>=0)return n*65536+j;
 }
-function sendScene(ref,serial,shared){
+function sendScene(ref,serial,shared,adjacentLang){
   const unavailable=()=>postMessage({serial,missingLine:true});
   if(!Number.isInteger(ref))return unavailable();
   const scene=scenes[sceneNo(ref)];
   if(!scene||!scene[3][lineNo(ref)])return;
   const [id,keys,tip,lines]=scene;
-  const asCut=shared?shared.cut:cutView;
+  const asCut=shared?shared.cut:!adjacentLang&&cutView;
   const viewer=r=>groupByRef.get(r)||(asCut&&cutByRef.get(r));
   const group=viewer(ref);
   const refs=group?.refs||lines.map((_,j)=>sceneNo(ref)*65536+j);
   const langs=[1,2,3,4];
   const origin=shared?refs.indexOf(resolveAddress(shared.target)):group?.origin??refs.indexOf(ref);
   if(origin<0)return unavailable();
-  postMessage({serial,sharedLang:shared?.lang,scene:{ref,id,origin,anchor:{...sceneAddress(ref),short:shortName(id)},asCut,codes:group?.codes,titles:langs.map(l=>chapter(keys,l)),tips:langs.map(l=>label(tip,l)),
+  postMessage({serial,adjacentLang,sharedLang:shared?.lang,scene:{ref,id,origin,adjacent:neighbours(sceneNo(ref)),anchor:{...sceneAddress(ref),short:shortName(id)},asCut,codes:group?.codes,titles:langs.map(l=>chapter(keys,l)),tips:langs.map(l=>label(tip,l)),
     lines:refs.map(r=>{
       const [sourceId,,,rows]=scenes[sceneNo(r)],line=rows[lineNo(r)];
       const [key,original,flag,jump,episode,alternate]=line,who=person(line);
@@ -373,8 +400,8 @@ function sendMovie(movie){
   }
   postMessage({movieId:movie.id,lines});
 }
-function storyFilter(q,scope,exact,film){
-  const matchesTerm=matcher(q,exact);
+function storyFilter(q,scope,exact,film,loose){
+  const matchesTerm=matcher(q,exact,loose);
   const selected=film&&new Set(filmRefs.get(film));
   let speakers=new Set();
   const exactNames=new Set();
@@ -467,7 +494,24 @@ function matchesLength(cell,mode){
   }
   return mode==='short'?count<40:count>=40;
 }
-function matcher(q,exact=false){
+// Optional loose mode only normalizes plausible candidates. Do not keep another
+// copy of four languages in memory, or build regexes from user input.
+const strip=s=>s.replace(/[\s\p{P}]+/gu,'');
+function matcher(q,exact=false,loose=false){
+  if(loose&&q){
+    const needle=strip(q).toLowerCase();
+    if(needle){
+      const fold=needle!==needle.toUpperCase();
+      const test=s=>{
+        if(!s)return false;
+        const v=fold?s.toLowerCase():s;
+        if(!exact&&v.includes(needle))return true;
+        if(!v.includes(needle[0])||!v.includes(needle.at(-1)))return false;
+        return exact?strip(v)===needle:strip(v).includes(needle);
+      };
+      return cell=>test(textOf(cell))||(!exact&&test(cell?.notes));
+    }
+  }
   const term=q.toLowerCase(), fold=q.toUpperCase()!==term;
   const contains=s=>s.length>=term.length&&(fold?s.toLowerCase():s).includes(term);
   return function matchesCell(cell){
@@ -526,17 +570,70 @@ function sendChanges(page){
   postMessage({serial:current,total,page,count:rows.length,groups:rows.length,totals,
     rows:rows.slice((page-1)*size,page*size)});
 }
-async function searchChanges({serial,page,q,exact,keyOnly,within,lengthMode,changes}){
+function extraFilter({exclude,loose,missing}){
+  const reject=exclude&&matcher(exclude,false,loose);
+  if(!reject&&!missing)return null;
+  return row=>{
+    if(!row)return false;
+    let gap=false;
+    for(let j=1;j<=4;j++){
+      if(reject&&reject(row[j]))return false;
+      if(missing&&(missing==='any'||+missing===j)&&!readable(textOf(row[j])))gap=true;
+    }
+    return !missing||gap;
+  };
+}
+function orderRows(rows,sort,resolve){
+  if(!sort||sort==='default')return;
+  if(sort==='new'){
+    const fresh=v=>latestIndices.has(typeof v==='number'?v:positions.get(v.id));
+    rows.sort((a,b)=>Number(fresh(b))-Number(fresh(a)));
+    return;
+  }
+  const sign=sort==='short'?1:-1;
+  const lengths=new Map();
+  for(const item of rows){
+    const s=textOf(resolve(item)[1]);
+    let n=s.length;
+    if(!readable(s))n=sign*Infinity;
+    else if(/[\u{10000}-\u{10FFFF}\u1100-\u11FF\r\p{M}]/u.test(s)){
+      n=0;
+      for(const _ of graphemes?graphemes.segment(s):s.normalize().replace(/\r\n/g,'\n'))n++;
+    }
+    lengths.set(item,n);
+  }
+  rows.sort((a,b)=>sign*(lengths.get(a)-lengths.get(b)));
+}
+let timelineTask=0;
+async function timeline({id,token}){
+  timelineTask=token;
+  try{
+    let row=records[positions.get(id)];
+    const list=[];
+    for(let i=0;i<versions.length;i++){
+      if(i){
+        const prev=await loadPart(versions[i-1].back,id);
+        if(timelineTask!==token)return;
+        if(!prev)continue;
+        row=prev.length===1?null:prev;
+      }
+      list.push({version:i,text:row?.slice(1).map(raw)});
+    }
+    postMessage({timeline:token,list});
+  }catch{postMessage({timeline:token,failed:true})}
+}
+async function searchChanges({serial,page,q,exact,keyOnly,within,lengthMode,changes,filters}){
   try{
     const {from,to,kind,lang}=changes;
     const entries=await compareVersions(from,to,serial);
     if(current!==serial||!entries)return;
-    const main=matcher(q,exact),second=within&&matcher(within);
+    const main=matcher(q,exact,!keyOnly&&filters.loose),second=within&&matcher(within,false,filters.loose),accept=extraFilter(filters);
     const rows=[],totals={all:0,added:0,opened:0,edited:0,removed:0};
     for(const entry of entries){
       const {id,before,after}=entry;
       if(lengthMode!=='all'&&!matchesLength((after||before)[1],lengthMode))continue;
       if(keyOnly&&q&&!main(id))continue;
+      if(accept&&!accept(after||before))continue;
       let found=keyOnly||!q,refined=!second,changed=false;
       for(let j=lang||1;j<=(lang||4);j++){
         const a=before?.[j],b=after?.[j];
@@ -549,30 +646,32 @@ async function searchChanges({serial,page,q,exact,keyOnly,within,lengthMode,chan
       totals.all++;totals[entry.kind]++;
       if(kind==='all'||kind===entry.kind)rows.push(entry);
     }
+    orderRows(rows,filters.sort,r=>r.after||r.before);
     changePage={rows,totals};
     sendChanges(page);
   }catch{
     if(current===serial)postMessage({serial,changeError:true});
   }
 }
-function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,page,changes,shared}){
+function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,page,changes,shared,filters={}}){
   current=serial;
   changePage=null;
-  if(changes)return searchChanges({serial,page,q,exact,keyOnly,within,lengthMode,changes});
+  if(changes)return searchChanges({serial,page,q,exact,keyOnly,within,lengthMode,changes,filters});
   comparison=null;
   cutView=scope==='cut';
   // Only an explicit film ID can request a complete script. Never rewrite text to a title's ID.
   const film=!exact&&!keyOnly&&filmQuery(q,scope);
   selectedRefs=new Map();
-  const allowed=scope==='all'?null:storyFilter(q,scope,exact,film);
+  const allowed=scope==='all'?null:storyFilter(q,scope,exact,film,filters.loose);
   matches=[];
   extraIds=new Map();
   matchCount=0;
   const buckets=new Map(),saved=bookmarks&&new Set(bookmarks);
-  const matchesCell=matcher(q,exact),refine=within&&matcher(within);
+  const matchesCell=matcher(q,exact,!keyOnly&&filters.loose),refine=within&&matcher(within,false,filters.loose);
+  const accept=extraFilter(filters);
   // The second term always narrows the matching IDs by translation text.
   const first=keyOnly?0:1,last=keyOnly?0:4;
-  if(q||saved||latest||scope==='cut'){
+  if(q||saved||latest||scope==='cut'||filters.missing){
     const limit=cutView?cutIndices.length:records.length;
     for(let at=0;at<limit;at++){
       const i=cutView?cutIndices[at]:at;
@@ -588,6 +687,7 @@ function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,
       }
       if(!found||lengthMode!=='all'&&!matchesLength(row[1],lengthMode))continue;
       if(refine&&!refine(row[1])&&!refine(row[2])&&!refine(row[3])&&!refine(row[4]))continue;
+      if(accept&&!accept(row))continue;
       // Each spoken line keeps its own source, even when all four texts coincide.
       if(storyRefs.has(i)){matches.push(i);matchCount++}
       else addMatch(i,buckets);
@@ -601,17 +701,19 @@ function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,
     }
     matches.sort((a,b)=>order.get(records[a][0])-order.get(records[b][0]));
   }
+  orderRows(matches,filters.sort,i=>records[i]);
   send(page);
   if(shared)sendScene(resolveAddress(shared.anchor),serial,shared);
 }
 onmessage=({data})=>{
   if(data.chunks){versions=data.history||[];movieTails=data.movieTails||[];movieGroups=data.movieGroups||[];latestIndices=new Set(data.latestIndices);load(data.chunks,data.version)}
+  else if(data.timeline)timeline(data.timeline);
   else if(data.movie&&storyReady)sendMovie(data.movie);
   else if(data.storyKey){
     const ref=storyRefs.get(positions.get(data.storyKey));
     if(data.serial===current&&Number.isInteger(ref))sendScene(ref,data.serial);
   }
-  else if(data.sceneRef!==undefined){if(data.serial===current)sendScene(data.sceneRef,data.serial)}
+  else if(data.sceneRef!==undefined){if(data.serial===current)sendScene(data.sceneRef,data.serial,null,data.adjacentLang)}
   else if(data.nextPage){if(data.serial===current)(changePage?sendChanges:send)(data.nextPage)}
   else if(ready)search(data);
   else pending=data;
