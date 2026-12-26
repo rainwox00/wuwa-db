@@ -283,17 +283,23 @@ function questKind(keys){
   return types.size===1?label('QuestType_'+[...types][0]+'_QuestTypeName'):'';
 }
 // The DB order is a reading aid, not a storyline or branch order.
-function neighbours(n){
-  const keys=scenes[n][1];
+function neighbours(n,group){
+  const [,keys,tip,currentLines]=scenes[n];
   const quest=keys.filter(k=>k.startsWith('Quest_'));
   const same=quest.length===1?quest[0]:keys.length===1?keys[0]:null;
   if(!same)return {};
   function seek(dir){
     for(let i=n+dir;i>=0&&i<scenes.length;i+=dir){
-      const [,other,,lines]=scenes[i];
+      const [,other,otherTip,lines]=scenes[i];
       if(!other.includes(same))continue;
       const j=lines.findIndex(l=>hasTranslation(records[positions.get(l[0])]));
-      if(j>=0)return i*65536+j;
+      if(j<0)continue;
+      const ref=i*65536+j;
+      // A combined film can span several source scenes. Avoid reopening the same list.
+      if(group&&groupByRef.get(ref)===group)continue;
+      if(!group&&!groupByRef.has(ref)&&tip===otherTip&&lines.length===currentLines.length&&
+         lines[0][0]===currentLines[0][0]&&JSON.stringify(lines)===JSON.stringify(currentLines))continue;
+      return ref;
     }
   }
   return {prev:seek(-1),next:seek(1),quest:label(same)};
@@ -366,7 +372,7 @@ function sendScene(ref,serial,shared,adjacentLang){
   const langs=[1,2,3,4];
   const origin=shared?refs.indexOf(resolveAddress(shared.target)):group?.origin??refs.indexOf(ref);
   if(origin<0)return unavailable();
-  postMessage({serial,adjacentLang,sharedLang:shared?.lang,scene:{ref,id,origin,adjacent:neighbours(sceneNo(ref)),anchor:{...sceneAddress(ref),short:shortName(id)},asCut,codes:group?.codes,titles:langs.map(l=>chapter(keys,l)),tips:langs.map(l=>label(tip,l)),
+  postMessage({serial,adjacentLang,sharedLang:shared?.lang,scene:{ref,id,origin,adjacent:neighbours(sceneNo(ref),group),anchor:{...sceneAddress(ref),short:shortName(id)},asCut,codes:group?.codes,titles:langs.map(l=>chapter(keys,l)),tips:langs.map(l=>label(tip,l)),
     lines:refs.map(r=>{
       const [sourceId,,,rows]=scenes[sceneNo(r)],line=rows[lineNo(r)];
       const [key,original,flag,jump,episode,alternate]=line,who=person(line);

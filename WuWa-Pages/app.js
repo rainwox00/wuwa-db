@@ -1741,7 +1741,7 @@ function reopenLink(){
 }
 window.addEventListener('hashchange',reopenLink);
 
-const worker=new Worker('worker.js?v=tools1');
+const worker=new Worker('worker.js?v=tools2');
 worker.onerror=()=>{failed=true;notice()};
 worker.onmessage=({data})=>{
   if(data.error){failed=true;notice();return}
