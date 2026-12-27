@@ -30,14 +30,12 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Check video, search and scene links
-        # Keep text-only updates available if the corresponding scene DB arrives later.
-        continue-on-error: true
         working-directory: WuWa-Pages
         run: node ../.github/workflows/catalog.cjs
       - name: Build latest filter and translation change history
         shell: python
         run: |
-          import gzip, hashlib, json, subprocess
+          import gzip, hashlib, json, os, subprocess
           from pathlib import Path
 
           root = Path('WuWa-Pages/data')
@@ -81,6 +79,13 @@ jobs:
                   if len(history) == 1:
                       data['latest'] = [i for i, (key, cells) in enumerate(newer.items())
                                         if key not in rows or mask(cells) & ~mask(rows[key])]
+                  if len(history) == 1:
+                      added = len(newer.keys() - rows.keys())
+                      removed = len(rows.keys() - newer.keys())
+                      changed = sum(key in rows and rows[key] != cells for key, cells in newer.items())
+                      with open(os.environ['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as report:
+                          print(f"### {label} → {history[0]['label']} 번역 ID 변경", file=report)
+                          print(f"추가 {added:,}개 · 수정 {changed:,}개 · 삭제 {removed:,}개", file=report)
                   # Reverse patch. A one-field entry means the ID did not exist before.
                   patch = [[key] for key in newer if key not in rows]
                   patch.extend([key, *cells] for key, cells in rows.items() if cells != newer.get(key))

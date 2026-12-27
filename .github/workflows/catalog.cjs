@@ -93,7 +93,14 @@ function verifyFilters(){
 }
 function verify(msg){
   assert(!msg.error,msg.error);
-  assert(msg.storyReady,'Update the story index for this DB version');
+  if(!msg.storyReady){
+    const doc=JSON.parse(require('node:zlib').gunzipSync(fs.readFileSync('scenes.bin')));
+    assert.notEqual(doc.version,meta.version,'Failed to load matching scenes');
+    console.warn('::warning::Scene version mismatch. Publishing text search only.');
+    finished=true;return;
+  }
+  const sync=JSON.parse(fs.readFileSync('sync.json'));
+  for(const id of Object.keys(sync))assert(videos.some(v=>v.id===id&&v.films.length),id);
   const ids=new Set(), verified=new Set();
   assert(videos.length>=67,'Check for missing official videos');
   let total=0;
@@ -121,6 +128,12 @@ function verify(msg){
     }
     assert.deepEqual(hits.map(x=>x.row.slice(1)),lines.map(l=>l.cells),q);
     const keys=hits.map(h=>h.row[0]);
+    const duration=movie.duration.split(':').reduce((n,t)=>n*60+Number(t),0);
+    let last=0;
+    for(const [start,end,key] of sync[movie.id]||[]){
+      assert(keys.includes(key)&&start>=last&&end>start&&end<=duration,movie.title+' '+key);
+      last=end;
+    }
     assert.equal(new Set(keys).size,keys.length,q);
     for(const key of movie.tail||[])assert(keys.includes(key),key);
     for(const [i,hit] of hits.entries()){
@@ -149,6 +162,78 @@ function verify(msg){
   verifyFilters();
   finished=true;
 }
+
+// Build only in the Pages job or an explicit local test directory.
+// Keep the original row chunks for older clients and per-part fallback.
+function buildAssets(out){
+  const z=require('node:zlib'),path=require('node:path');
+  const hash=data=>require('node:crypto').createHash('sha256').update(data).digest('hex').slice(0,16);
+  const packed=[],keys=new Set(),sizes={original:0,gzip:0,brotli:0};
+  const write=(bytes,codec)=>{
+    sizes[codec]+=bytes.length;
+    const file=hash(bytes)+'.bin';
+    fs.writeFileSync(path.join(out,file),bytes);
+    return file;
+  };
+  fs.mkdirSync(out,{recursive:true});
+  for(const source of meta.chunks){
+    const raw=fs.readFileSync('data/'+source);
+    assert.equal(source,hash(raw)+'.bin','DB chunk digest mismatch');
+    sizes.original+=raw.length;
+    const rows=JSON.parse(z.gunzipSync(raw));
+    for(const row of rows){
+      assert(row.length===5&&row[0]&&row.every(v=>typeof v==='string'),'Malformed row '+row[0]);
+      assert(!keys.has(row[0]),'Duplicate ID '+row[0]);keys.add(row[0]);
+    }
+    const columns=Array.from({length:5},(_,j)=>{
+      const seen=new Map();
+      return rows.map((row,i)=>{
+        const value=row[j];
+        if(!j||value.length<4)return value;
+        if(seen.has(value))return seen.get(value);
+        seen.set(value,i);return value;
+      });
+    });
+    const bytes=Buffer.from(JSON.stringify(columns));
+    const gzip=z.gzipSync(bytes,{level:6});
+    const br=z.brotliCompressSync(bytes,{params:{[z.constants.BROTLI_PARAM_QUALITY]:5}});
+    assert(z.brotliDecompressSync(br).equals(bytes));
+    const restored=unpackColumns(JSON.parse(z.gunzipSync(gzip)),s=>s);
+    for(let i=0;i<rows.length;i++)for(let j=0;j<5;j++)assert.equal(restored[i][j],rows[i][j]);
+    packed.push({source,rows:rows.length,gzip:write(gzip,'gzip'),brotli:write(br,'brotli')});
+  }
+  assert.equal(keys.size,meta.total);
+  const doc=JSON.parse(z.gunzipSync(fs.readFileSync('scenes.bin')));
+  const missing=new Map(),counts={};
+  let refs=0;
+  for(const [scene,,,lines] of doc.scenes){
+    const test=/test|测试|废弃/i.test(scene);
+    const partial=lines.some(([id])=>keys.has(id));
+    for(const [id] of lines){
+      if(keys.has(id))continue;
+      refs++;
+      const rank=test?0:partial?2:1;
+      if(!missing.has(id)||missing.get(id).rank<rank)missing.set(id,{id,scene,rank});
+    }
+  }
+  const names=['테스트·폐기 표기','장면 전체 ID 미수록','장면 일부 ID 미수록'];
+  const list=[...missing.values()].map(({id,scene,rank})=>{
+    const group=names[rank];counts[group]=(counts[group]||0)+1;
+    return {id,scene,group};
+  });
+  const audit={version:meta.version,refs,unique:list.length,counts,unlinked:videos.filter(x=>!x.films.length&&!x.related).map(x=>x.title),list};
+  console.log('Search bytes',sizes,'Missing refs',refs,'IDs',list.length,counts);
+  fs.writeFileSync(path.join(out,'scene-audit.json'),JSON.stringify(audit,null,2));
+  if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+    ['### 번역 데이터 점검',meta.version+' · '+keys.size+'개 ID · 4개 언어 복원 일치',
+     '장면에서 참조한 미수록 ID '+list.length+'개 ('+refs+'곳)',
+     ...Object.entries(counts).map(([label,count])=>'- '+label+' '+count+'개'),
+     '- 영상 대사 미연결 '+audit.unlinked.length+'편',
+     '- 상세 내역은 배포 사이트의 data/scene-audit.json에서 확인할 수 있습니다.',''].join('\n\n'));
+  if(list.length>715)console.warn('::warning::Review missing scene IDs: '+list.length);
+  fs.writeFileSync(path.join(out,'index.json'),JSON.stringify({...meta,packed}));
+}
+if(process.env.WUWA_BUILD||process.env.GITHUB_ACTIONS==='true')buildAssets(process.env.WUWA_BUILD||'data');
 onmessage({data:{chunks:meta.chunks,version:meta.version,latestIndices:[],
   movieGroups:videos.filter(v=>v.films.length>1||v.tail).map(v=>v.films),
   movieTails:videos.filter(v=>v.tail).map(v=>[v.films.at(-1),v.tail])}});
