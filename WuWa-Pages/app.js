@@ -76,6 +76,50 @@ $('latest').onclick=()=>{
 let lengthMode='all';
 const dialog=$('term');
 let glossary=new Map();
+const titlesByLanguage=new Map();
+function indexTerms(){
+  for(const lang of languageOrder){
+    const unique=new Map(),index=new Map();
+    for(const [id,entry] of glossary){
+      const title=entry.Title?.[lang],desc=entry.Desc?.[lang];
+      const name=(title?.text??title??'').trim();
+      if(name.length<(lang===3?5:3)||name.length>60||/[{}<>*\n]/.test(name))continue;
+      unique.set(name,unique.has(name)||!desc||/^\*+$/.test(desc.text??desc)?null:id);
+    }
+    for(const [name,id] of unique){
+      if(!id)continue;
+      if(!index.has(name[0]))index.set(name[0],[]);
+      index.get(name[0]).push({name,id});
+    }
+    for(const items of index.values())items.sort((a,b)=>b.name.length-a.name.length);
+    titlesByLanguage.set(lang,index);
+  }
+}
+// Link one occurrence per unique title, only in plain text outside game tags.
+function withTerms(text,spans,language){
+  const index=titlesByLanguage.get(language);
+  if(!index)return spans;
+  const extra=[],seen=new Set(spans.map(s=>s.term));
+  let j=0;
+  for(let i=0;i<text.length&&extra.length<3;i++){
+    while(j<spans.length&&spans[j].end<=i)j++;
+    const next=spans[j];
+    if(next&&next.start<=i){i=next.end-1;continue}
+    const bucket=index.get(text[i]);
+    if(!bucket||language===3&&/[\p{L}\p{N}]/u.test(text[i-1]||''))continue;
+    const match=bucket.find(({name})=>text.startsWith(name,i)&&(!next||i+name.length<=next.start)&&
+      (language!==3||!/[\p{L}\p{N}]/u.test(text[i+name.length]||'')));
+    if(!match)continue;
+    const end=i+match.name.length;
+    if(!seen.has(match.id)){
+      extra.push({start:i,end,kind:'te',term:match.id,auto:true});
+      seen.add(match.id);
+    }
+    i=end-1;
+  }
+  return extra.length?spans.concat(extra).sort((a,b)=>a.start-b.start):spans;
+}
+
 let saved=false,previous,ready=false,serial=0,last,query,progress=0,failed=false;
 const withinInput=$('within'),refine=$('refine'),toTop=$('toTop');
 let within='',readingY=0,readingTimer,restoreView;
@@ -155,6 +199,79 @@ function movieLink(movie,label){
 }
 const watch=$('watch'),watchToggle=$('watchToggle'),watchText=$('watchText');
 let watchMovie;
+let syncData,playerAPI,tracking;
+function youtubeAPI(){
+  if(window.YT?.Player)return Promise.resolve(window.YT);
+  if(!playerAPI)playerAPI=new Promise((resolve,reject)=>{
+    const script=el('script');
+    window.onYouTubeIframeAPIReady=()=>resolve(window.YT);
+    script.src='https://www.youtube.com/iframe_api';
+    script.onerror=()=>{playerAPI=null;script.remove();reject()};
+    document.head.append(script);
+  });
+  return playerAPI;
+}
+// Offsets refer to the KR edit, including separately matched repeat segments.
+// Leave gaps unhighlighted. Never derive a second take by halving the duration.
+async function trackMovie(lines){
+  const state=tracking={},list=$('watchLines'),info=$('watchInfo');
+  try{
+    syncData??=fetch('sync.json?v=sync1').then(r=>r.json()).catch(()=>{syncData=null});
+    const times=(await syncData)?.[watchMovie?.id];
+    if(state!==tracking||!times?.length)return;
+    const positions=new Map(lines.map((line,i)=>[line.key,i]));
+    const btn=el('button','sync-button','따라가기');
+    btn.title='한국어 공식 영상 기준 예상 시간입니다. 일부 대사만 지원합니다.';
+    btn.disabled=true;
+    info.append(btn);
+    const api=await youtubeAPI();
+    if(state!==tracking)return;
+    let previous,follow=true;
+    function clear(){
+      previous?.removeAttribute('aria-current');
+      previous=null;
+    }
+    function update(){
+      if(!follow||watchText.hidden||document.hidden||state!==tracking)return;
+      const time=state.player.getCurrentTime();
+      const key=times.find(([a,b])=>a<=time&&time<b)?.[2];
+      const row=list.children[positions.get(key)];
+      if(previous===row)return;
+      clear();
+      if(!row)return;
+      previous=row;
+      row.setAttribute('aria-current','true');
+      list.scrollTop+=row.getBoundingClientRect().top-list.getBoundingClientRect().top-
+        Math.max(0,(list.clientHeight-row.offsetHeight)/2);
+    }
+    function refresh(){
+      clearInterval(state.timer);
+      if(!follow||watchText.hidden){clear();return}
+      update();
+      if(state.player.getPlayerState()===1)state.timer=setInterval(update,300);
+    }
+    function stop(){
+      clearInterval(state.timer);
+      clear();
+      btn.remove();
+    }
+    new api.Player($('watchFrame').firstElementChild,{events:{
+      onReady(e){
+        if(state!==tracking)return;
+        state.player=e.target;
+        state.refresh=refresh;
+        btn.disabled=false;
+        btn.textContent='대사 따라가기';
+        pressed(btn,follow);
+        btn.onclick=()=>{follow=!follow;pressed(btn,follow);refresh()};
+        refresh();
+      },
+      onStateChange(){if(state===tracking)state.refresh?.()},
+      onError:stop
+    }});
+  }catch{if(tracking===state)info.querySelector('.sync-button')?.remove()}
+}
+
 function openMovie(movie,url){
   watchMovie=movie;
   $('watchTitle').textContent=movie.version+' · '+movie.title;
@@ -169,12 +286,13 @@ function openMovie(movie,url){
   frame.referrerPolicy='strict-origin-when-cross-origin';
   frame.allow='encrypted-media; picture-in-picture; fullscreen';
   frame.allowFullscreen=true;
-  frame.src='https://www.youtube-nocookie.com/embed/'+movie.id+'?playsinline=1&rel=0&hl=ko';
+  frame.src='https://www.youtube-nocookie.com/embed/'+movie.id+'?playsinline=1&rel=0&hl=ko&enablejsapi=1&origin='+encodeURIComponent(location.origin);
   $('watchFrame').replaceChildren(frame);
   present(watch);
 }
 function toggleMovieLines(open){
   watchText.hidden=!open;
+  tracking?.refresh?.();
   watchToggle.setAttribute('aria-expanded',String(open));
   watchToggle.textContent=open?'대사 접기':watchMovie.related?'관련 장면 보기':'대사 보기';
   if(open&&!$('watchLang').childElementCount){
@@ -219,10 +337,14 @@ function showMovieLines(lines){
     if(index>=0)list.scrollTop+=list.children[index].getBoundingClientRect().top-top;
   }
   paint(1);
+  trackMovie(lines);
 }
 watchToggle.onclick=()=>toggleMovieLines(watchText.hidden);
 $('watchClose').onclick=()=>dismiss(watch);
 watch.onclose=()=>{
+  clearInterval(tracking?.timer);
+  tracking?.player?.destroy?.();
+  tracking=null;
   $('watchFrame').replaceChildren();
   $('watchLines').replaceChildren();
   $('watchInfo').textContent='';
@@ -258,7 +380,7 @@ function movieRow(movie,hit=false){
     b.onclick=()=>worker.postMessage({storyKey:movie.related,serial});
     row.append(b);
   }
-  if(!movie.films.length&&!movie.related)row.append(el('span','unlinked','미연결'));
+  if(!movie.films.length&&!movie.related)row.append(el('span','unlinked','DB 대사 없음'));
   return row;
 }
 // Title matches are independent of the dialogue query, even for an exact title.
@@ -959,6 +1081,7 @@ function highlight(n,s){renderText(n,s,[],matchesIn(s))}
 // Keep highlight offsets in the visible text, including matches that cross tags.
 const styles={b:'strong',i:'em',u:'u',s:'s',color:'span',te:'span',ano:'ruby'};
 function renderText(root,text,spans=[],hits=[],language=0,localTerm=''){
+  if(language)spans=withTerms(text,spans,language);
   let pos=0,spanIndex=0,hitIndex=0;
   function fill(parent,end){
     while(pos<end){
@@ -971,6 +1094,7 @@ function renderText(root,text,spans=[],hits=[],language=0,localTerm=''){
         const node=el(tag,entry?'emphasis term-link':tag==='span'?'emphasis':'');
         if(entry){
           node.type='button';
+          if(span.auto){node.classList.add('auto-term');node.title='DB 용어 설명'}
           node.setAttribute('aria-haspopup','dialog');
           node.onclick=()=>openTerm(entry,language);
         }
@@ -1756,7 +1880,7 @@ function startSearchData(){
   searchData=null;
 }
 input.addEventListener('input',()=>{if(input.value.trim())startSearchData()});
-const worker=new Worker('worker.js?v=lean1');
+const worker=new Worker('worker.js?v=sync1');
 worker.onerror=()=>{failed=true;notice()};
 worker.onmessage=({data})=>{
   if(data.error){failed=true;notice();return}
@@ -1775,7 +1899,7 @@ worker.onmessage=({data})=>{
   }
   if(data.progress){progress=data.progress;notice();return}
   if(data.ready){
-    glossary=data.terms;ready=true;
+    glossary=data.terms;indexTerms();ready=true;
     watchToggle.disabled=!data.storyReady;
     for(const b of library.querySelectorAll('.related'))b.disabled=!data.storyReady;
     if(!data.storyReady){
@@ -1807,7 +1931,7 @@ fetch('data/index.json?v=scope2',{cache:'no-cache'}).then(r=>r.json()).then(m=>{
   initHistory(m.history);
   historyLabels=(m.history||[]).map(item=>item.label);
   metaReady=true;
-  searchData={history:m.history,chunks:m.chunks,latestIndices:m.latest,version:m.version,
+  searchData={packed:m.packed,history:m.history,chunks:m.chunks,latestIndices:m.latest,version:m.version,
     movieGroups:catalog.filter(v=>v.films.length>1||v.tail).map(v=>v.films),
     movieTails:catalog.filter(v=>v.tail).map(v=>[v.films.at(-1),v.tail])};
   if(requested)startSearchData();

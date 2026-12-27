@@ -77,6 +77,38 @@ async function readPart(response,streaming=true){
   if(new Uint8Array(bytes)[0]!==31)return new Response(bytes).json();
   return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
 }
+// Each column may reference earlier strings in that column. Reuse the
+// formatted object too. Never change the order used by patch indices.
+function unpackColumns(cols,format=formatted){
+  if(!Array.isArray(cols)||cols.length!==5||!cols[0].length||
+     !cols.every(c=>Array.isArray(c)&&c.length===cols[0].length))throw Error('Invalid column count');
+  const rows=new Array(cols[0].length);
+  for(let i=0;i<rows.length;i++){
+    const row=rows[i]=[cols[0][i]];
+    for(let j=1;j<=4;j++){
+      const cell=cols[j][i];
+      if(typeof cell==='number'){
+        if(!Number.isInteger(cell)||cell<0||cell>=i)throw Error('Bad reference');
+        row[j]=rows[cell][j];
+      }else row[j]=format(cell);
+    }
+  }
+  return rows;
+}
+async function searchPart(name,pack,codec){
+  const file=pack?.[codec];
+  if(file&&pack.source===name&&/^[0-9a-f]{16}\.bin$/.test(file)){
+    try{
+      const response=await fetch('data/'+file,{cache:'force-cache'});
+      if(!response.ok)throw Error('Part unavailable');
+      const stream=response.body.pipeThrough(new DecompressionStream(codec));
+      const rows=unpackColumns(await new Response(stream).json());
+      if(rows.length!==pack.rows)throw Error('Row count mismatch');
+      return rows;
+    }catch{} // One damaged or unavailable part falls back to its original.
+  }
+  return loadPart(name);
+}
 // Retry only the affected file if a transfer fails or is incomplete.
 async function loadPart(name,onlyId){
   for(let attempt=0; ;attempt++){
@@ -502,7 +534,9 @@ function storyFilter(q,scope,exact,film,loose){
     return found.length>0;
   };
 }
-async function load(chunks,version){
+async function load(chunks,version,packed){
+  let codec='gzip';
+  if(packed)try{new DecompressionStream('brotli');codec='brotli'}catch{}
   if(loading)return;
   loading=true;
   try{
@@ -512,12 +546,13 @@ async function load(chunks,version){
     async function fetchPart(){
       while(next<chunks.length){
         const i=next++;
-        parts[i]=await loadPart(chunks[i]);
+        parts[i]=await searchPart(chunks[i],packed?.[i],codec);
         postMessage({progress:++done/chunks.length});
       }
     }
     await Promise.all(Array.from({length:4},fetchPart));
     records=records.concat(...parts);
+    parts.length=0;
     const pack=await story;
     if(pack&&(!version||pack.version===version))readStory(pack);
     ready=true;
@@ -761,7 +796,7 @@ function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,
   if(shared)sendScene(resolveAddress(shared.anchor),serial,shared);
 }
 onmessage=({data})=>{
-  if(data.chunks){versions=data.history||[];movieTails=data.movieTails||[];movieGroups=data.movieGroups||[];latestIndices=new Set(data.latestIndices);load(data.chunks,data.version)}
+  if(data.chunks){versions=data.history||[];movieTails=data.movieTails||[];movieGroups=data.movieGroups||[];latestIndices=new Set(data.latestIndices);load(data.chunks,data.version,data.packed)}
   else if(data.timeline)timeline(data.timeline);
   else if(data.movie&&storyReady)sendMovie(data.movie);
   else if(data.storyKey){
