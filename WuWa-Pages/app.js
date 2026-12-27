@@ -380,6 +380,9 @@ function sourceName(who,name,flag){
 const isMetaLine=line=>line.inferred&&line.who===701291;
 function sceneName(line,lang=1){
   const name=line.names?.[lang-1]||line.names?.[0]||line.name;
+  if(line.speakerNote&&(lang===1||!line.names?.[lang-1]||/^dnt\/|^\/dnt/.test(name))){
+    return (line.names?.[0]||line.name)+' (참고)';
+  }
   if(!line.inferred)return sourceName(line.who,name,line.flag);
   return name.replace(/^「(.+)」$/,'$1')+(isMetaLine(line)?'':' (추정)');
 }
@@ -595,6 +598,7 @@ function showScene(data,initialLang=1,shared=false){
     const original=l.original??l.who;
     const actor=original>0&&original<10000000?' · 화자 ID '+original:'';
     info.replaceChildren(el('div','',l.sourceId||data.id),el('div','',l.key+actor));
+    if(l.speakerNote)info.append(el('div','','한국어 화자명 미수록 · '+l.speakerNote));
     if(l.inferred){
       info.append(el('div','','원본 DB 화자명 · '+l.rawName));
       if(isMetaLine(l))info.append(el('div','','이 장면의 표시 이름 · 메타'));
@@ -673,8 +677,8 @@ function showScene(data,initialLang=1,shared=false){
         };
       }
       head.append(name);
-      if(!isMetaLine(l)&&(variant(l.flag)||l.flag===12||l.inferred)&&lang===1){
-        const diff=el('button','branch',l.inferred?'근거':l.flag===12?'참고':'표기 차이');
+      if(!isMetaLine(l)&&(variant(l.flag)||l.flag===12||l.inferred||l.speakerNote)&&lang===1){
+        const diff=el('button','branch',l.inferred||l.speakerNote?'근거':l.flag===12?'참고':'표기 차이');
         diff.onclick=()=>{jump(j);if(info.hidden)$('sceneInfo').click()};
         head.append(diff);
       }
@@ -1476,6 +1480,7 @@ function run(page=1,restore=null,q=input.value.trim(),shared=null){
   }
   if(saved&&!query.bookmarks.length){render({count:0,rows:[],page:1});return}
   notice();
+  startSearchData();
   worker.postMessage(query);
 }
 function reset(){
@@ -1741,7 +1746,17 @@ function reopenLink(){
 }
 window.addEventListener('hashchange',reopenLink);
 
-const worker=new Worker('worker.js?v=tools2');
+// Load the small manifest up front. Start the large DB only on search intent.
+// If the user types before the manifest arrives the worker retains the latest query.
+let searchData,requested=false;
+function startSearchData(){
+  requested=true;
+  if(!searchData)return;
+  worker.postMessage(searchData);
+  searchData=null;
+}
+input.addEventListener('input',()=>{if(input.value.trim())startSearchData()});
+const worker=new Worker('worker.js?v=lean1');
 worker.onerror=()=>{failed=true;notice()};
 worker.onmessage=({data})=>{
   if(data.error){failed=true;notice();return}
@@ -1792,9 +1807,10 @@ fetch('data/index.json?v=scope2',{cache:'no-cache'}).then(r=>r.json()).then(m=>{
   initHistory(m.history);
   historyLabels=(m.history||[]).map(item=>item.label);
   metaReady=true;
-  worker.postMessage({history:m.history,chunks:m.chunks,latestIndices:m.latest,version:m.version,
+  searchData={history:m.history,chunks:m.chunks,latestIndices:m.latest,version:m.version,
     movieGroups:catalog.filter(v=>v.films.length>1||v.tail).map(v=>v.films),
-    movieTails:catalog.filter(v=>v.tail).map(v=>[v.films.at(-1),v.tail])});
+    movieTails:catalog.filter(v=>v.tail).map(v=>[v.films.at(-1),v.tail])};
+  if(requested)startSearchData();
   if(serial===openingSerial&&!input.value){
     const state=history.state?.reading;
     if(state&&performance.getEntriesByType('navigation')[0]?.type==='back_forward')restoreReading(state);

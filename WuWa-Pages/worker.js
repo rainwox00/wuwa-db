@@ -67,16 +67,25 @@ function formatted(raw,display=false){
   // Unclosed tags must never style the remainder of a record.
   return display?{raw,text,spans:spans.filter(s=>s.end>s.start)}:{raw,text,notes:notes.join('\n')};
 }
+// Published parts are gzip streams. Keep compatibility with older plain JSON
+// files and responses without a readable body on the fallback path.
+async function readPart(response,streaming=true){
+  if(streaming&&response.body){
+    return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
+  }
+  const bytes=await response.arrayBuffer();
+  if(new Uint8Array(bytes)[0]!==31)return new Response(bytes).json();
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+}
 // Retry only the affected file if a transfer fails or is incomplete.
 async function loadPart(name,onlyId){
   for(let attempt=0; ;attempt++){
     try{
-      const response=await fetch('data/'+name,{cache:attempt?'reload':'default'});
+      // Only immutable, content-addressed chunks may outlive HTTP freshness.
+      const hashed=/^[0-9a-f]{16}\.bin$/.test(name);
+      const response=await fetch('data/'+name,{cache:attempt?'reload':hashed?'force-cache':'default'});
       if(!response.ok)throw Error('HTTP '+response.status);
-      const bytes=await response.arrayBuffer();
-      const stream=new Blob([bytes]).stream();
-      const raw=new Uint8Array(bytes)[0]===31 ? stream.pipeThrough(new DecompressionStream('gzip')):stream;
-      const part=await new Response(raw).json();
+      const part=await readPart(response,hashed&&!attempt);
       if(!Array.isArray(part))throw Error('Invalid search data');
       if(onlyId!==undefined)return part.find(row=>row[0]===onlyId);
       for(const row of part){
@@ -135,6 +144,36 @@ const visible=s=>s&&!/^\*+$/.test(s);
 const label=(key,lang=1)=>textOf(records[positions.get(key)]?.[lang]);
 const roleLabel=(id,lang=1)=>nonSpeech[id]||
   textOf(nameRows.get(id)?.[lang]);
+// Preserve the original cells. Only label empty Korean fields with reviewed
+// evidence from the same speaker ID, and never override a later localization.
+const speakerNotes=new Map();
+function addSpeakerNotes(){
+  for(const [id,row] of nameRows){
+    if(textOf(row[1]).trim())continue;
+    const [zh,en,ja]=row.slice(2).map(textOf);
+    let name='',note='';
+    if(id===50363&&zh==='/dnt过去的安娜'){
+      name=roleLabel(1735);
+      note='중국어 내부 표기와 같은 장면의 안나 대사를 참고했습니다.';
+    }else if(id===50364&&zh==='/dnt贝蒂'&&label('Main_XLB_1_1_99_11').includes('베티')){
+      name='베티';
+      note='중국어 내부 표기와 한국어 대사 Main_XLB_1_1_99_11의 호칭을 참고했습니다.';
+    }else if(id>=700167&&id<=700181){
+      if(zh.startsWith('dnt/弗洛洛')&&en.startsWith('Phrolova (')&&ja.startsWith('フローヴァ（'))name=roleLabel(560);
+      if(/^dnt\/[男女]\{PlayerName\}/.test(zh)&&en.includes('{PlayerName}')&&ja.includes('{PlayerName}'))name=roleLabel(354);
+      note='영어·일본어·중국어의 화자명과 표정 지시를 대조했습니다.';
+    }else if(id===751294&&[2,3,4].every(j=>textOf(row[j])&&textOf(row[j])===roleLabel(751228,j))){
+      name=roleLabel(751228);
+      note='영어·일본어·중국어 표기가 모두 일치하는 직책명(화자 ID 751228)을 참고했습니다. 동일 인물 여부는 확인되지 않았습니다.';
+    }else if(id===751295&&en==='Callan'&&zh==='克尔拉'&&ja==='コルラ'){
+      name=en;
+      note='영문 이름을 표시합니다. 한국어 공식 표기는 확인되지 않았습니다.';
+    }
+    if(!name)continue;
+    speakerNotes.set(id,note+' · ZH '+zh);
+    nameRows.set(id,[row[0],name,...row.slice(2)]);
+  }
+}
 const uncertain=(id,flag)=>flag===2||flag===3||!id||(id>=140&&id<=149);
 let movieGroups=[],cutView=false;
 const filmRefs=new Map(),groupByRef=new Map(),cutByRef=new Map();
@@ -234,12 +273,17 @@ function readStory(pack){
     const row=records[positions.get(tid)];
     if(row)nameRows.set(Number(key),row);
   }
+  addSpeakerNotes();
   for(let n=0;n<scenes.length;n++){
     const lines=scenes[n][3];
     for(let j=0;j<lines.length;j++){
       const index=positions.get(lines[j][0]);
       if(index===undefined)continue;
       const ref=n*65536+j;
+      // The installed patch moved this line from state 18_2 to 18_1.
+      // Retain the old state for existing links, omit it from live results.
+      if(scenes[n][0]==='剧情_4_0_POI_风沙散于荒野_锈骨哨卡_18_2'&&
+         lines[j][0]==='POI_FSSYHY_36_5'&&lines[j][2]===2&&storyRefs.has(index))continue;
       const old=storyRefs.get(index);
       if(old===undefined)storyRefs.set(index,ref);
       else if(Array.isArray(old))old.push(ref);
@@ -250,10 +294,15 @@ function readStory(pack){
   storyReady=true;
 }
 async function loadStory(){
-  const r=await fetch('scenes.bin?v=tools1');
-  if(!r.ok)throw Error('Story '+r.status);
-  const body=new Blob([await r.arrayBuffer()]).stream().pipeThrough(new DecompressionStream('gzip'));
-  const data=await new Response(body).json();
+  let data;
+  for(let attempt=0;attempt<2;attempt++){
+    try{
+      const r=await fetch('scenes.bin?v=tools1',{cache:attempt?'reload':'default'});
+      if(!r.ok)throw Error('Story '+r.status);
+      data=await readPart(r,!attempt);
+      break;
+    }catch(error){if(attempt)throw error}
+  }
   if(!Array.isArray(data.scenes)||!data.quests)throw Error('Invalid scene index');
   return data;
 }
@@ -307,7 +356,7 @@ function neighbours(n,group){
 function describe(ref){
   const [id,keys,,lines]=scenes[sceneNo(ref)];
   const line=lines[lineNo(ref)],who=person(line);
-  return {ref,id,title:[questKind(keys),chapter(keys)].filter(Boolean).join(' · '),who,name:roleLabel(who),flag:line[2],
+  return {ref,id,title:[questKind(keys),chapter(keys)].filter(Boolean).join(' · '),who,name:roleLabel(who),speakerNote:speakerNotes.get(who),flag:line[2],
     inferred:!!aliases[line[0]],cut:media(id,line).cut,viaVideo:linkedLines.has(line[0])};
 }
 let selectedRefs=new Map();
@@ -380,7 +429,7 @@ function sendScene(ref,serial,shared,adjacentLang){
       // Preserve a different entry point only when opening the target directly
       // would switch scripts (e.g. a cinematic embedded in a longer scene).
       const needsAnchor=sourceId!==id||viewer(r)!==group;
-      return {key,nth:sceneAddress(r).nth,short:shortName(sourceId),needsAnchor,who,flag,jump,episode,alternate,original,rawName:roleLabel(original),
+      return {key,nth:sceneAddress(r).nth,short:shortName(sourceId),needsAnchor,who,flag,jump,episode,alternate,original,rawName:textOf(nameRows.get(original)?.[1]),speakerNote:speakerNotes.get(who),
         inferred:!!aliases[key],roleKey:roleKeys[who],sourceId,...media(sourceId,line),
         names:langs.map(l=>roleLabel(who,l)),cells:row?.slice(1).map(displayCell)};
     })}});
@@ -394,7 +443,7 @@ function sendMovie(movie){
     if(!row||seen.has(key)||who===-3||who===-4)return;
     if(!hasTranslation(row))return;
     seen.add(key);
-    lines.push({key,who,flag,untimed:untimed.has(key),inferred:!!aliases[key],names:[1,2,3,4].map(l=>roleLabel(who,l)),
+    lines.push({key,who,flag,speakerNote:speakerNotes.get(who),untimed:untimed.has(key),inferred:!!aliases[key],names:[1,2,3,4].map(l=>roleLabel(who,l)),
       cells:row.slice(1).map(displayCell)});
   }
   if(movie.related){
