@@ -121,7 +121,7 @@ function withTerms(text,spans,language){
 }
 
 let saved=false,previous,ready=false,serial=0,last,query,progress=0,failed=false;
-const withinInput=$('within'),refine=$('refine'),toTop=$('toTop');
+const withinInput=$('within'),withinLang=$('withinLang'),refine=$('refine'),toTop=$('toTop');
 let within='',readingY=0,readingTimer,restoreView;
 const expanded=new Set();
 
@@ -142,7 +142,7 @@ toTop.onclick=()=>{
 function showRefine(open){
   refine.hidden=!open;
   $('refineOpen').setAttribute('aria-expanded',String(open));
-  if(!open)withinInput.value=within='';
+  if(!open){withinInput.value=within='';withinLang.value='0'}
 }
 $('refineOpen').onclick=()=>{
   if(!refine.hidden){$('refineClose').click();return}
@@ -154,6 +154,9 @@ refine.onsubmit=e=>{
   within=withinInput.value.trim();
   withinInput.blur();
   run(1,null,query.q);
+};
+withinLang.onchange=()=>{
+  if(within&&query)run(1,null,query.q);
 };
 withinInput.oninput=()=>{
   if(within&&!withinInput.value.trim()){within='';run(1,null,query.q)}
@@ -351,6 +354,46 @@ watch.onclose=()=>{
   $('watchLang').replaceChildren();
   watchMovie=null;
 };
+const storyIndex=$('storyIndex');
+let storyItems=[];
+function isScriptCode(value){
+  return storyItems.some(item=>item.code===value)||catalog.some(m=>m.films.join(' + ')===value);
+}
+function selectScript(code){
+  filters={};setLength('all');
+  setLatest(false);
+  input.value=code;
+  keyOnly.checked=wordOnly.checked=false;
+  showRefine(false);updatePrompt();
+  library.open=storyIndex.open=false;
+  run();
+  $('search').scrollIntoView({block:'start'});
+}
+function updateStoryIndex(){
+  storyIndex.hidden=library.hidden||!!titleQuery||!storyItems.length;
+  if(storyIndex.hidden)storyIndex.open=false;
+  if(!storyIndex.hidden&&!$('storyCount').textContent){
+    const n=storyItems.reduce((sum,item)=>sum+item.count,0);
+    $('storyCount').textContent=storyItems.length+'장면 · '+n+'줄';
+  }
+}
+storyIndex.ontoggle=()=>{
+  if(!storyIndex.open||storyIndex.hidden)return;
+  library.open=false;
+  const list=$('storyList');
+  if(list.childElementCount)return;
+  for(const item of storyItems){
+    const b=el('button','script');
+    const speaker=sourceName(item.who,item.name,item.flag);
+    const text=el('span','',item.preview||item.code);
+    b.append(el('strong','',speaker),text,el('small','',item.count+'줄'));
+    b.title=item.code+' · '+(item.preview||speaker);
+    b.setAttribute('aria-label',item.code+' '+speaker+' '+text.textContent+' 대사 '+item.count+'줄 보기');
+    b.onclick=()=>selectScript(item.code);
+    list.append(b);
+  }
+};
+library.ontoggle=()=>{if(library.open)storyIndex.open=false};
 function movieRow(movie,hit=false){
   const row=el('div',hit?'movie-row title-hit':'movie-row');
   const label=hit?movie.version+' · '+movie.title:movie.title;
@@ -360,16 +403,7 @@ function movieRow(movie,hit=false){
     const b=el('button','movie-lines','대사');
     b.title=code;
     b.setAttribute('aria-label',movie.title+' '+code+' 대사 보기');
-    b.onclick=()=>{
-      filters={};setLength('all');
-      setLatest(false);
-      input.value=code;
-      keyOnly.checked=wordOnly.checked=false;
-      showRefine(false);updatePrompt();
-      library.open=false;
-      run();
-      $('search').scrollIntoView({block:'start'});
-    };
+    b.onclick=()=>selectScript(code);
     row.append(b);
   }
   if(movie.related){
@@ -482,7 +516,7 @@ scopeList.onclick=e=>{
   showScopes(false);
   scopeButton.focus({preventScroll:true});
   if(b.value===scope&&!keyOnly.checked)return;
-  if(scope==='cut'&&catalog.some(m=>m.films.join(' + ')===input.value))input.value='';
+  if(scope==='cut'&&isScriptCode(input.value))input.value='';
   setScope(b.value);
   keyOnly.checked=false;
   showRefine(false);
@@ -644,7 +678,7 @@ function showScene(data,initialLang=1,shared=false){
     found=[];
     for(const [j,{body,cell,text}] of rows.entries()){
       if(!text)continue;
-      const hits=term?hitsFor(text,term):matchesIn(text);
+      const hits=term?hitsFor(text,term):matchesIn(text,language);
       if(term&&(hits.length||cell.spans?.some(s=>s.note&&hitsFor(s.note,term).length)))found.push(j);
       body.replaceChildren();
       renderText(body,text,cell.spans,hits,language,term);
@@ -888,12 +922,13 @@ function switchChanges(on){
   if(comparing===on)return;
   if(on){
     priorScope=scope;
-    if(scope==='cut'&&catalog.some(v=>v.films.join(' + ')===input.value))input.value='';
+    if(scope==='cut'&&isScriptCode(input.value))input.value='';
     changeKind='all';
     changeLang.value='0';
     setLatest(false);
   }
   comparing=on;
+  withinLang.hidden=on;
   pressed($('changeOpen'),on);
   $('changePanel').hidden=!on;
   scopes.hidden=noScenes||on;
@@ -908,6 +943,7 @@ $('changeOpen').onclick=()=>{
 };
 
 function updatePrompt(){
+  setLength(lengthMode);
   const prefix=saved?'북마크에서 ':'';
   input.placeholder=prefix+(keyOnly.checked?'ID 검색':wordOnly.checked&&scope==='all'?'단어 검색':comparing?'변경 전후 검색':prompts[scope]);
   input.setAttribute('aria-label',input.placeholder);
@@ -942,9 +978,12 @@ document.addEventListener('pointerdown',e=>{
   if(e.target!==input&&!$('recentTerms').contains(e.target))$('recentTerms').hidden=true;
 });
 $('forget').onclick=()=>{storeRecent([]);toast('최근 검색어를 지웠습니다.')};
+function activeLanguage(){
+  return keyOnly.checked||comparing?0:filters.language||0;
+}
 function filterLabels(){
   const order={new:'최신 항목 우선',long:'긴순',short:'짧은순'};
-  return [lengthMode==='all'?'':lengthMode==='short'?'40자 미만':'40자 이상',order[filters.sort],
+  return [activeLanguage()?names[activeLanguage()]+' 검색':'',lengthMode==='all'?'':lengthMode==='short'?'40자 미만':'40자 이상',order[filters.sort],
     filters.loose?'공백·문장부호 무시':'',filters.exclude?'제외 ‘'+filters.exclude+'’':'',
     filters.missing?(names[+filters.missing]||'한 언어 이상')+' 누락':''].filter(Boolean);
 }
@@ -962,6 +1001,8 @@ function setLength(mode){
   }
 }
 function fillFilters(f,length){
+  $('languageRow').hidden=keyOnly.checked||comparing;
+  $('languageChoice').value=String(f.language||0);
   $('sizeChoice').value=length;
   $('sortChoice').value=f.sort||'';
   $('missingChoice').value=f.missing||'';
@@ -977,7 +1018,7 @@ lengthButton.onclick=()=>{
 $('filterReset').onclick=()=>fillFilters({},'all');
 $('filterForm').onsubmit=e=>{
   e.preventDefault();
-  filters={sort:$('sortChoice').value,exclude:$('excludeChoice').value.trim(),
+  filters={language:+$('languageChoice').value,sort:$('sortChoice').value,exclude:$('excludeChoice').value.trim(),
     missing:$('missingChoice').value,loose:$('looseChoice').checked};
   save('pinned',$('pinChoice').checked);
   save('recent',$('recentChoice').checked);
@@ -1002,7 +1043,7 @@ $('saved').onclick=()=>{
   saved=!saved;pressed($('saved'),saved);
   if(saved){
     previous={scope,q:query?.q??input.value,draft:input.value,page:last?.page||1,y:scrollY>90?scrollY:readingY,
-      key:keyOnly.checked,word:wordOnly.checked,latest,lengthMode,filters,within,open:!refine.hidden,expanded:[...expanded]};
+      key:keyOnly.checked,word:wordOnly.checked,latest,lengthMode,filters,within,withinLang:withinLang.value,open:!refine.hidden,expanded:[...expanded]};
     setScope('all');
     setLatest(false);
     input.value='';
@@ -1019,6 +1060,7 @@ $('saved').onclick=()=>{
     filters=previous.filters;setLength(previous.lengthMode);
     showRefine(previous.open);
     withinInput.value=within=previous.within;
+    withinLang.value=previous.withinLang;
   }
   updatePrompt();
   window.scrollTo(0,0);
@@ -1043,7 +1085,7 @@ $('search').onsubmit=e=>{
   const v=input.value.trim();
   if(v&&v.length<=120&&!saved&&read('recent',false))storeRecent([v,...recent.filter(x=>x!==v)].slice(0,6));
   run();
-  if(!library.hidden)library.open=!input.value.trim()||!!titleQuery;
+  if(!library.hidden)library.open=!input.value.trim()&&!storyIndex.open||!!titleQuery;
 };
 input.oninput=()=>{$('clear').hidden=!input.value;if(!input.value.trim()){showRefine(false);run()}};
 $('clear').onclick=()=>{input.value='';showRefine(false);run();input.focus()};
@@ -1066,9 +1108,9 @@ function hitsFor(s,q,exact,loose=false){
   const term=q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
   return Array.from(s.matchAll(new RegExp(term,'gi')),m=>[m.index,m.index+m[0].length]);
 }
-function matchesIn(s){
-  const hits=query.keyOnly||query.scope==='speaker'||query.scope==='quest'?[]:hitsFor(s,query.q,query.exact,query.filters.loose);
-  if(!query.within)return hits;
+function matchesIn(s,lang){
+  const hits=query.language&&query.language!==lang||query.keyOnly||query.scope==='speaker'||query.scope==='quest'?[]:hitsFor(s,query.q,query.exact,query.filters.loose);
+  if(!query.within||query.withinLang&&query.withinLang!==lang)return hits;
   const joined=[];
   for(const hit of hits.concat(hitsFor(s,query.within,false,query.filters.loose)).sort((a,b)=>a[0]-b[0])){
     const prior=joined.at(-1);
@@ -1077,7 +1119,7 @@ function matchesIn(s){
   }
   return joined;
 }
-function highlight(n,s){renderText(n,s,[],matchesIn(s))}
+function highlight(n,s,lang){renderText(n,s,[],matchesIn(s,lang))}
 // Keep highlight offsets in the visible text, including matches that cross tags.
 const styles={b:'strong',i:'em',u:'u',s:'s',color:'span',te:'span',ano:'ruby'};
 function renderText(root,text,spans=[],hits=[],language=0,localTerm=''){
@@ -1104,7 +1146,7 @@ function renderText(root,text,spans=[],hits=[],language=0,localTerm=''){
           const rt=el('rt');
           if(!language)rt.textContent=span.note;
           else if(localTerm)renderText(rt,span.note,[],hitsFor(span.note,localTerm));
-          else highlight(rt,span.note);
+          else highlight(rt,span.note,language);
           node.append(rt);
         }
         parent.append(node);
@@ -1392,7 +1434,7 @@ function changeCard({id,before,after,kind}){
         cell.textContent=text?'원문 별표 처리':'DB 미수록';
         cell.classList.add('missing');
       }else{
-        const hits=matchesIn(values[side]);
+        const hits=matchesIn(values[side],i);
         let pos=0;
         for(const {s,changed} of runs?.[side]||[{s:values[side],changed:!!both}]){
           const node=changed?el(side?'ins':'del'):cell;
@@ -1425,7 +1467,7 @@ function card({row,ids,links,source}){
     if(missing){v.textContent=s?'원문 별표 처리':'DB 미수록';v.classList.add('missing')}
     else{
       const visible=cell.text??s;
-      renderText(v,visible,cell.spans,matchesIn(visible),i);
+      renderText(v,visible,cell.spans,matchesIn(visible,i),i);
     }
     const tag=el('span','lang '+codes[i],codes[i].toUpperCase());tag.setAttribute('aria-label',names[i]);
     r.append(tag,v);
@@ -1593,10 +1635,11 @@ function run(page=1,restore=null,q=input.value.trim(),shared=null){
     listMovies();
     if(!library.hidden)library.open=!!titleQuery;
   }
-  if(!library.hidden&&!q&&!restore)library.open=true;
+  if(!library.hidden&&!q&&!restore&&!storyIndex.open)library.open=true;
+  updateStoryIndex();
   $('bookTools').hidden=!saved;
   if(!comparing&&!q&&!saved&&!latest&&!filters.missing&&scope!=='cut'){searching(false);query=restoreView=null;return}
-  query={q,scope,within,latest,keyOnly:keyOnly.checked,exact:wordOnly.checked,lengthMode,filters,bookmarks:saved?folderBooks():null,serial,page};
+  query={q,scope,within,language:activeLanguage(),withinLang:within&&!comparing?+withinLang.value:0,latest,keyOnly:keyOnly.checked,exact:wordOnly.checked,lengthMode,filters,bookmarks:saved?folderBooks():null,serial,page};
   if(shared)query.shared=shared;
   if(comparing){
     paintCounts();
@@ -1609,6 +1652,7 @@ function run(page=1,restore=null,q=input.value.trim(),shared=null){
 }
 function reset(){
   switchChanges(false);
+  storyIndex.open=false;
   while(layers.length)removeLayer(false);
   setScope('all');
   input.value='';
@@ -1766,7 +1810,9 @@ const shareResults=$('shareResults');
 function resultsParams(){
   const p=new URLSearchParams({view:query.scope});
   if(query.q)p.set('q',query.q);
+  if(query.language)p.set('searchLang',codes[query.language]);
   if(query.within)p.set('within',query.within);
+  if(query.withinLang)p.set('withinLang',codes[query.withinLang]);
   if(query.keyOnly||query.exact)p.set('mode',query.keyOnly?'key':'word');
   if(query.latest)p.set('latest','1');
   if(query.lengthMode!=='all')p.set('length',query.lengthMode);
@@ -1785,6 +1831,7 @@ function resultsParams(){
       p.set('version',movieVersion.value);
       p.set('type',movieType);
     }
+    if(storyIndex.open)p.set('scripts','1');
     if(library.open===!!query.q)p.set('list',library.open?'1':'0');
   }
   return p;
@@ -1792,13 +1839,13 @@ function resultsParams(){
 shareResults.onclick=()=>{
   if(!last||!query||saved)return;
   const filters=[query.keyOnly?'키':query.exact?'단어':'',query.latest?'최신':'',
-    ...filterLabels(),query.within?'결과 내 검색 ‘'+query.within+'’':''];
+    ...filterLabels(),query.within?'결과 내 검색 '+(query.withinLang?names[query.withinLang]+' ':'')+'‘'+query.within+'’':''];
   if(query.changes){
     const {from,to,lang,kind}=query.changes;
     filters.push(historyLabels[from]+' → '+historyLabels[to],lang?names[lang]:'',kind==='all'?'':changeLabels[kind]);
   }
   const label=[comparing?'변경점':scopeButton.textContent,fmt(last.count)+'건',last.total>1?last.page+' / '+last.total+'페이지':''].filter(Boolean).join(' · ');
-  const text=[query.q||(!library.hidden?'공식 영상':'전체 결과'),filters.filter(Boolean).join(' · ')].filter(Boolean).join('\n');
+  const text=[query.q||(storyIndex.open&&!storyIndex.hidden?'4.0 메인 컷신·연출':!library.hidden?'공식 영상':'전체 결과'),filters.filter(Boolean).join(' · ')].filter(Boolean).join('\n');
   openShare({url:shareURL(resultsParams()),title:'검색 결과 공유',label,text});
 };
 function restoreLink(p=new URLSearchParams(location.hash.slice(1)),reading=null){
@@ -1837,7 +1884,7 @@ function restoreLink(p=new URLSearchParams(location.hash.slice(1)),reading=null)
     setScope(view);
     setLatest(get('latest')==='1');
   }
-  filters={loose:get('loose')==='1',exclude:get('exclude'),
+  filters={language:Math.max(0,codes.indexOf(get('searchLang'))),loose:get('loose')==='1',exclude:get('exclude'),
     missing:['1','2','3','4','any'].includes(get('missing'))?get('missing'):'',
     sort:['short','long','new'].includes(get('sort'))?get('sort'):''};
   setLength(['short','long'].includes(get('length'))?get('length'):'all');
@@ -1847,12 +1894,14 @@ function restoreLink(p=new URLSearchParams(location.hash.slice(1)),reading=null)
   if(get('within')){
     showRefine(true);
     withinInput.value=within=get('within');
+    withinLang.value=String(Math.max(0,codes.indexOf(get('withinLang'))));
   }
   updatePrompt();
   const page=Number(get('page'));
   run(Number.isSafeInteger(page)&&page>0?page:1,reading);
   if(scope==='cut'&&!titleQuery){
-    library.open=p.has('list')?get('list')==='1':!input.value;
+    storyIndex.open=get('scripts')==='1';
+    library.open=!storyIndex.open&&(p.has('list')?get('list')==='1':!input.value);
     if(!p.has('version'))return;
     movieVersion.value=releases.includes(get('version'))?get('version'):'';
     movieType=['cut','ani'].includes(get('type'))?get('type'):'all';
@@ -1880,7 +1929,7 @@ function startSearchData(){
   searchData=null;
 }
 input.addEventListener('input',()=>{if(input.value.trim())startSearchData()});
-const worker=new Worker('worker.js?v=sync1');
+const worker=new Worker('worker.js?v=pair1');
 worker.onerror=()=>{failed=true;notice()};
 worker.onmessage=({data})=>{
   if(data.error){failed=true;notice();return}
@@ -1900,6 +1949,9 @@ worker.onmessage=({data})=>{
   if(data.progress){progress=data.progress;notice();return}
   if(data.ready){
     glossary=data.terms;indexTerms();ready=true;
+    storyItems=data.storyIndex||[];
+    updateStoryIndex();
+    if(storyIndex.open)storyIndex.ontoggle();
     watchToggle.disabled=!data.storyReady;
     for(const b of library.querySelectorAll('.related'))b.disabled=!data.storyReady;
     if(!data.storyReady){

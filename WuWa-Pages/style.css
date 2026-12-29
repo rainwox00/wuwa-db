@@ -310,10 +310,10 @@ html:has(#scene[open]){overflow:hidden}
 @media(max-height:480px){.scene-head{padding:4px 12px}#sceneTip{display:none}#sceneLang,.scene-foot{padding-block:1px}}
 
 /* Official story videos */
-#library{border:1px solid var(--divider);background:var(--paper);margin:12px 0;border-radius:8px}
-#library summary{padding:11px 14px;cursor:pointer;font-weight:600;font-size:.96rem}
-#library summary::marker{color:var(--focus)}
-#movieCount{margin-left:6px;font-size:.85rem;font-weight:400;color:var(--muted)}
+#storyIndex,#library{border:1px solid var(--divider);background:var(--paper);margin:12px 0;border-radius:8px}
+#storyIndex summary,#library summary{padding:11px 14px;cursor:pointer;font-weight:600;font-size:.96rem}
+#storyIndex summary::marker,#library summary::marker{color:var(--focus)}
+#storyCount,#movieCount{margin-left:6px;font-size:.85rem;font-weight:400;color:var(--muted)}
 .movie-note{font-size:.8rem;color:var(--muted);margin:0;padding:0 14px 12px;line-height:1.5;word-break:keep-all}
 .movie-filters,#movieTypes,.movie-row{display:flex;align-items:center;gap:6px}
 .movie-filters{flex-wrap:wrap;gap:8px 16px;padding:0 14px 10px}
@@ -576,3 +576,19 @@ html:has(.utility[open]){overflow:hidden}
 #watchInfo .sync-button[aria-pressed=true]{background:var(--id)}
 .sync-button[aria-pressed=true]::before{content:'✓ '}
 .sync-button[aria-pressed]::after{content:' (예상)';font-size:.9em}
+
+#storyList{padding:0 8px 6px;max-height:49vh;max-height:49dvh;overflow:auto;overscroll-behavior:contain}
+#storyList .script{display:grid;grid-template-columns:minmax(58px,18%) 1fr auto;width:100%;min-height:42px;gap:10px;align-items:center;text-align:left;border-top:1px solid var(--line);border-radius:0;font-size:.9rem}
+#storyList .script strong,#storyList .script span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#storyList .script strong{color:var(--focus);font-size:.84rem}
+#storyList .script span{color:var(--ink)}
+#storyList .script small{font-size:.8rem;font-variant-numeric:tabular-nums}
+#withinLang{color:var(--ink);background:var(--paper);border:none;border-right:1px solid var(--edge);border-radius:0;padding:0 4px 0 0;min-height:30px;margin-right:9px;font:inherit;font-size:.89rem;cursor:pointer}
+@media(max-width:600px){
+  #storyIndex summary{padding-inline:10px}
+  #storyList .script{gap:6px;grid-template-columns:minmax(0,1fr) auto;padding:9px 4px}
+  #storyList .script span{grid-column:1/-1}
+  #storyList .script small{grid-column:2;grid-row:1}
+  #withinLang,#within{font-size:16px}
+  #refine{padding-left:6px}
+}

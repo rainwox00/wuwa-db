@@ -285,6 +285,26 @@ function indexFilms(){
     for(const ref of refs)groupByRef.set(ref,group);
   }
 }
+// The 4.0 main story has in-game cinematic codes independent of official uploads.
+// Derive previews from the current text using only unambiguous scene keys.
+function mainStoryIndex(){
+  const items=[];
+  for(const [film,refs] of filmRefs){
+    if(film.includes(' + ')||!refs.length)continue;
+    const [id,,,lines]=scenes[sceneNo(refs[0])];
+    if(!id.startsWith('剧情_4_0_'))continue;
+    const first=lines[lineNo(refs[0])],code=media(id,first).cut;
+    if(!code||code.toLowerCase()!==film)continue;
+    const keys=refs.map(ref=>scenes[sceneNo(ref)][3][lineNo(ref)][0]);
+    if(!keys.every(k=>/^Main_XLB_1_1_\d+_\d+$/.test(k)))continue;
+    const row=records[positions.get(first[0])];
+    const preview=textOf(row[1]).trim();
+    items.push({code,count:new Set(keys).size,order:Number(first[0].split('_')[4]),
+      preview:visible(preview)?Array.from(preview).slice(0,90).join(''):'',
+      who:person(first),name:roleLabel(person(first)),flag:first[2]});
+  }
+  return items.sort((a,b)=>a.order-b.order);
+}
 function readStory(pack){
   questKeys=pack.quests;
   questTypes=pack.questTypes||{};
@@ -487,7 +507,7 @@ function sendMovie(movie){
   }
   postMessage({movieId:movie.id,lines});
 }
-function storyFilter(q,scope,exact,film,loose){
+function storyFilter(q,scope,exact,film,loose,language){
   const matchesTerm=matcher(q,exact,loose);
   const selected=film&&new Set(filmRefs.get(film));
   let speakers=new Set();
@@ -497,10 +517,10 @@ function storyFilter(q,scope,exact,film,loose){
     for(const [id,row] of nameRows){
       if(uncertain(id,0))continue;
       if(row.some((v,i)=>{
-        if(!i||!visible(textOf(v)))return false;
+        if(!i||language&&language!==i||!visible(textOf(v)))return false;
         const name=textOf(v).replace(/^\{message\}\s*/,'');
         if(!q)return true;
-        if(name==='{PlayerName}'&&['방랑자','rover','漂泊者'].includes(q.toLowerCase())){exactNames.add(id);return true}
+        if(name==='{PlayerName}'&&(language?['','방랑자','漂泊者','rover','漂泊者'][language]===q.toLowerCase():['방랑자','rover','漂泊者'].includes(q.toLowerCase()))){exactNames.add(id);return true}
         if((exact?name:name.replace(/\s*[(（][^()（）]*[)）]$/,'')).trim().toLowerCase()===q.toLowerCase())exactNames.add(id);
         const plain=name.replace(/^「(.+)」$/,'$1');
         if(plain.toLowerCase()===q.toLowerCase())exactNames.add(id);
@@ -511,7 +531,7 @@ function storyFilter(q,scope,exact,film,loose){
   if(exactNames.size)speakers=exactNames;
   if(scope==='quest'){
     scenes.forEach(([id,keys],n)=>{
-      if(keys.some(k=>[1,2,3,4].some(l=>matchesTerm(label(k,l))))||(q&&matchesTerm(id)))chapters.add(n);
+      if(keys.some(k=>language?matchesTerm(label(k,language)):[1,2,3,4].some(l=>matchesTerm(label(k,l))))||(!language&&q&&matchesTerm(id)))chapters.add(n);
     });
   }
   const test=ref=>{
@@ -556,7 +576,7 @@ async function load(chunks,version,packed){
     const pack=await story;
     if(pack&&(!version||pack.version===version))readStory(pack);
     ready=true;
-    postMessage({ready:true,terms:glossary(),storyReady});
+    postMessage({ready:true,terms:glossary(),storyReady,storyIndex:storyReady?mainStoryIndex():[]});
     if(pending)search(pending);
   }catch(error){postMessage({error:String(error)})}
 }
@@ -603,15 +623,19 @@ function matcher(q,exact=false,loose=false){
     }
   }
   const term=q.toLowerCase(), fold=q.toUpperCase()!==term;
-  const contains=s=>s.length>=term.length&&(fold?s.toLowerCase():s).includes(term);
+  // Plain ASCII words use native case-insensitive matching. Handle the two
+  // non-ASCII characters that lowercase to an ASCII letter or sequence.
+  const ascii=fold&&term.length<=128&&/^[a-z0-9_ ]+$/.test(term)?new RegExp(term,'i'):null;
+  const contains=s=>s.length>=term.length&&(!fold?s.includes(term):
+    ascii?ascii.test(s)||/[\u0130\u212a]/.test(s)&&s.toLowerCase().includes(term):s.toLowerCase().includes(term));
   return function matchesCell(cell){
     if(!cell)return false;
     const text=cell.text??cell;
     if(!exact)return contains(text)||(cell.notes&&contains(cell.notes));
     // Compare the whole visible translation, excluding markup and pronunciation notes.
-    if(text.length<q.length&&!fold)return false;
+    if(!fold)return text.length>=term.length&&text.trim()===term;
     const value=text.trim();
-    return (fold?value.toLowerCase():value)===term;
+    return (value.length===term.length||value.includes('İ'))&&value.toLowerCase()===term;
   }
 }
 // Each reverse patch stores just the previous rows. Never modify the live records.
@@ -743,7 +767,18 @@ async function searchChanges({serial,page,q,exact,keyOnly,within,lengthMode,chan
     if(current===serial)postMessage({serial,changeError:true});
   }
 }
-function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,page,changes,shared,filters={}}){
+// Cache just the most recent primary hit indices before secondary filters,
+// grouping and sorting. Limit storage even for very common one-letter queries.
+let primary=null,latestRows;
+function candidateRows(saved,latest,cut){
+  if(saved){
+    if(!positions.size)records.forEach((row,i)=>positions.set(row[0],i));
+    return [...saved].map(k=>positions.get(k)).filter(Number.isInteger).sort((a,b)=>a-b);
+  }
+  if(cut)return cutIndices;
+  if(latest)return latestRows??=Uint32Array.from([...latestIndices].filter(i=>Number.isInteger(i)&&i>=0&&i<records.length)).sort();
+}
+function search({q,scope='all',latest=false,within='',withinLang=0,language=0,keyOnly=false,exact=false,lengthMode='all',bookmarks,serial,page,changes,shared,filters={}}){
   current=serial;
   changePage=null;
   if(changes)return searchChanges({serial,page,q,exact,keyOnly,within,lengthMode,changes,filters});
@@ -751,8 +786,16 @@ function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,
   cutView=scope==='cut';
   // Only an explicit film ID can request a complete script. Never rewrite text to a title's ID.
   const film=!exact&&!keyOnly&&filmQuery(q,scope);
-  selectedRefs=new Map();
-  const allowed=scope==='all'?null:storyFilter(q,scope,exact,film,filters.loose);
+  if(keyOnly||![1,2,3,4].includes(language))language=0;
+  if(![1,2,3,4].includes(withinLang))withinLang=0;
+  const cacheKey=q&&!bookmarks&&!latest?JSON.stringify([q,scope,keyOnly,exact,language,!!filters.loose]):'';
+  const cached=cacheKey&&primary?.key===cacheKey?primary.rows:null;
+  if(!cached){
+    primary=null;
+    selectedRefs=new Map();
+  }
+  let capture=cacheKey&&!cached?[]:null;
+  const allowed=cached||scope==='all'?null:storyFilter(q,scope,exact,film,filters.loose,language);
   matches=[];
   extraIds=new Map();
   matchCount=0;
@@ -760,29 +803,33 @@ function search({q,scope='all',latest=false,within='',keyOnly=false,exact=false,
   const matchesCell=matcher(q,exact,!keyOnly&&filters.loose),refine=within&&matcher(within,false,filters.loose);
   const accept=extraFilter(filters);
   // The second term always narrows the matching IDs by translation text.
-  const first=keyOnly?0:1,last=keyOnly?0:4;
+  const first=keyOnly?0:language||1,last=keyOnly?0:language||4;
   if(q||saved||latest||scope==='cut'||filters.missing){
-    const limit=cutView?cutIndices.length:records.length;
+    const candidates=cached||candidateRows(saved,latest,cutView);
+    const limit=candidates?candidates.length:records.length;
     for(let at=0;at<limit;at++){
-      const i=cutView?cutIndices[at]:at;
+      const i=candidates?candidates[at]:at;
       const row=records[i];
-      if(latest&&!latestIndices.has(i))continue;
-      if(saved&&!saved.has(row[0]))continue;
-      if(allowed&&!allowed(i))continue;
-      if(allowed&&!hasTranslation(row))continue;
-      let found=!q||!!film||(!keyOnly&&(scope==='speaker'||scope==='quest'));
-      for(let j=first;!found&&j<=last;j++){
-        const cell=row[j];
-        if(cell&&matchesCell(cell))found=true;
+      if(!cached){
+        if(latest&&(saved||cutView)&&!latestIndices.has(i))continue;
+        if(allowed&&(!allowed(i)||!hasTranslation(row)))continue;
+        let found=!q||!!film||(!keyOnly&&(scope==='speaker'||scope==='quest'));
+        for(let j=first;!found&&j<=last;j++)if(matchesCell(row[j]))found=true;
+        if(!found)continue;
+        if(capture){
+          if(capture.length<32768)capture.push(i);
+          else capture=null;
+        }
       }
-      if(!found||lengthMode!=='all'&&!matchesLength(row[1],lengthMode))continue;
-      if(refine&&!refine(row[1])&&!refine(row[2])&&!refine(row[3])&&!refine(row[4]))continue;
+      if(lengthMode!=='all'&&!matchesLength(row[1],lengthMode))continue;
+      if(refine&&(withinLang?!refine(row[withinLang]):!refine(row[1])&&!refine(row[2])&&!refine(row[3])&&!refine(row[4])))continue;
       if(accept&&!accept(row))continue;
       // Each spoken line keeps its own source, even when all four texts coincide.
       if(storyRefs.has(i)){matches.push(i);matchCount++}
       else addMatch(i,buckets);
     }
   }
+  if(capture)primary={key:cacheKey,rows:Uint32Array.from(capture)};
   if(film){
     const order=new Map();
     for(const ref of filmRefs.get(film)){
