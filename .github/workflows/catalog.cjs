@@ -91,6 +91,30 @@ function verifyFilters(){
     assert.equal(hits(q,compact,{scope:'cut'}).count,hits(q,{},{scope:'cut'}).count);
   }
 }
+function verifyLanguageSearch(index){
+  const count=(q,options)=>request({q,...options}).count;
+  // Shared characters must not leak across Chinese and Japanese matches.
+  for(const language of [2,4]){
+    const test=matcher('漂泊者');
+    assert.equal(count('漂泊者',{language}),records.filter(row=>test(row[language])).length);
+  }
+  const ko=matcher('안나'),en=matcher('Anna'),zh=matcher('安娜');
+  const all=records.filter(row=>ko(row[1]));
+  const search=opts=>count('안나',{language:1,...opts});
+  assert.equal(search({}),all.length);
+  assert.equal(search({within:'Anna',withinLang:3}),all.filter(r=>en(r[3])).length);
+  assert.equal(search({within:'安娜',withinLang:2}),all.filter(r=>zh(r[2])).length);
+  assert.equal(search({filters:{sort:'short'}}),all.length);
+  assert.equal(search({bookmarks:[]}),0);
+  assert.equal(count('Rover',{language:1}),records.filter(row=>textOf(row[1]).toLowerCase().includes('rover')||row[1]?.notes?.toLowerCase().includes('rover')).length);
+  assert.equal(count('Main_XLB_1_1_199_1',{keyOnly:true,language:2}),count('Main_XLB_1_1_199_1',{keyOnly:true}));
+  for(const item of index)assert.equal(count(item.code,{scope:'cut'}),item.count,item.code);
+  if(meta.version==='4.0.8'){
+    assert.equal(index.length,12);
+    assert.equal(index.reduce((total,item)=>total+item.count,0),84);
+  }
+  console.log('Language filters, repeat searches and story index verified');
+}
 function verify(msg){
   assert(!msg.error,msg.error);
   if(!msg.storyReady){
@@ -160,6 +184,7 @@ function verify(msg){
   verifyCutSearch();
   verifySceneLinks();
   verifyFilters();
+  verifyLanguageSearch(msg.storyIndex);
   finished=true;
 }
 
